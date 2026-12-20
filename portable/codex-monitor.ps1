@@ -58,6 +58,7 @@ function Get-ConfirmedPlan($badge,$group) {
   switch -CaseSensitive ($badge.plan) {
     'plus' { 'Plus' }
     'pro' { 'Pro' }
+    'prolite' { 'Pro' }
     'business' { 'Business' }
     'free' { 'Free' }
     'go' { 'Go' }
