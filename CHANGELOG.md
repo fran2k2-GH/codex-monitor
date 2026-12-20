@@ -1,5 +1,9 @@
 # Cambios de Codex Monitor
 
+## 1.2.1
+
+- El distintivo Pro vuelve a mostrarse cuando la cuenta y los límites de Codex identifican el plan como `prolite`.
+
 ## 1.2.0
 
 - La interfaz Pizarra y azul adapta el contenido a la escala de cada monitor. Configuración avanzada reúne 13 opciones, los perfiles Esencial, Ampliado y Personalizado y una vista previa del menú y del panel.

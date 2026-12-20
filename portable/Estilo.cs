@@ -234,7 +234,7 @@ public abstract class Pantalla:Form {
     protected void Encabezado(Lienzo v,int w,string s,string sub){
         v.Texto(s,18,10,w-177,35,E.Tinta,w<540?19:23,true);
         v.Texto(sub,19,46,w-38,23,E.Suave,13);
-        v.Chip("Versión 1.2.0",w-148,17,129);
+        v.Chip("Versión 1.2.1",w-148,17,129);
     }
 }
 }
