@@ -5,41 +5,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-function Test-CodexRuntime {
-    param([string]$Candidate)
-    if (-not (Test-Path -LiteralPath $Candidate -PathType Leaf)) { return $false }
-    try {
-        $si = [Diagnostics.ProcessStartInfo]::new($Candidate, '--version')
-        $si.UseShellExecute = $false
-        $si.RedirectStandardOutput = $true
-        $si.RedirectStandardError = $true
-        $si.CreateNoWindow = $true
-        $process = [Diagnostics.Process]::Start($si)
-        $output = $process.StandardOutput.ReadToEnd().Trim()
-        $null = $process.StandardError.ReadToEnd()
-        $process.WaitForExit(5000) | Out-Null
-        return $process.HasExited -and $process.ExitCode -eq 0 -and $output -match '^codex-cli\s'
-    } catch {
-        return $false
-    }
-}
-
-function Get-OfficialRuntime {
-    $bin = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
-    if (-not (Test-Path -LiteralPath $bin -PathType Container)) { return $null }
-    $candidates = @(Get-ChildItem -LiteralPath $bin -Directory -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTimeUtc -Descending | ForEach-Object { Join-Path $_.FullName 'codex.exe' } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-    foreach ($candidate in $candidates) {
-        if (Test-CodexRuntime $candidate) { return $candidate }
-    }
-    return $null
-}
-
+. (Join-Path $PSScriptRoot '..\portable\runtime.ps1')
 $runtime = if ([string]::IsNullOrWhiteSpace($CodexExe)) { Get-OfficialRuntime } else { $CodexExe }
-if (-not (Test-CodexRuntime $runtime)) {
-    throw 'No se encontró un runtime oficial de Codex válido.'
-}
+$version = Get-RuntimeVersion $runtime
+if (-not $version) { throw 'No se encontró un entorno válido de Codex.' }
 
 $sqliteRoot = Join-Path ([IO.Path]::GetTempPath()) ("codex-monitor-sqlite-" + [guid]::NewGuid().ToString('N'))
 $process = $null
@@ -51,30 +20,10 @@ $report = [ordered]@{
     handshake = 'NO_PROBADO'
     rateLimits = [ordered]@{ status = 'NO_PROBADO'; snapshot1 = @(); snapshot2 = @() }
     credits = [ordered]@{ classification = 'NO_CONFIRMADO'; functionalValues = @(); otherFieldNames = @(); resetCredits = 'NO_CONFIRMADO'; availableCount = $null; expirations = @() }
-    usage = [ordered]@{ status = 'NO_PROBADO'; todayBucket = 'TODAY_BUCKET_NO_DEVUELTO'; today = $null }
+    usage = [ordered]@{ status = 'NO_PROBADO'; todayBucket = 'TODAY_BUCKET_NO_DEVUELTO'; today = $null; summary = @() }
     reuse = 'NO_PROBADO'
     cleanup = [ordered]@{ processId = $null; terminated = $false; forcedKill = $false }
     stoppedReason = $null
-}
-
-function Send-JsonLine {
-    param($Writer, [hashtable]$Message)
-    $Writer.WriteLine(($Message | ConvertTo-Json -Compress -Depth 12))
-    $Writer.Flush()
-}
-
-function Read-Response {
-    param($Reader, [int]$RequestId)
-    $deadline = [DateTime]::UtcNow.AddSeconds(25)
-    while ([DateTime]::UtcNow -lt $deadline) {
-        $task = $Reader.ReadLineAsync()
-        if (-not $task.Wait(25000)) { throw 'Timeout esperando stdout.' }
-        $line = $task.Result
-        if ($null -eq $line) { throw 'stdout cerrado por app-server.' }
-        $message = $line | ConvertFrom-Json -Depth 30
-        if ([string]$message.id -eq [string]$RequestId) { return $message }
-    }
-    throw 'Timeout esperando la respuesta solicitada.'
 }
 
 function To-LocalResetTime {
@@ -97,7 +46,7 @@ function Convert-RateLimitSnapshot {
     $rows = @()
     # Prefer the multi-limit view. The legacy rateLimits field mirrors one group.
     $groups = @()
-    if ($null -ne $Response.result.rateLimitsByLimitId) {
+    if ($Response.result.rateLimitsByLimitId.PSObject.Properties.Name) {
         foreach ($property in $Response.result.rateLimitsByLimitId.PSObject.Properties) {
             $groups += [ordered]@{ source = 'rateLimitsByLimitId'; mapKey = $property.Name; value = $property.Value }
         }
@@ -141,16 +90,7 @@ function Get-CreditsObject {
 }
 
 try {
-    $versionInfo = [Diagnostics.ProcessStartInfo]::new($runtime, '--version')
-    $versionInfo.UseShellExecute = $false
-    $versionInfo.RedirectStandardOutput = $true
-    $versionInfo.RedirectStandardError = $true
-    $versionInfo.CreateNoWindow = $true
-    $versionProcess = [Diagnostics.Process]::Start($versionInfo)
-    $report.runtime.version = $versionProcess.StandardOutput.ReadToEnd().Trim()
-    $null = $versionProcess.StandardError.ReadToEnd()
-    $versionProcess.WaitForExit(5000) | Out-Null
-
+    $report.runtime.version = $version
     New-Item -ItemType Directory -Path $sqliteRoot | Out-Null
     $created = $true
     $report.sqliteIsolation.initiallyEmpty = @((Get-ChildItem -LiteralPath $sqliteRoot -Force)).Count -eq 0
@@ -164,29 +104,28 @@ try {
     # Only the auxiliary process receives this temporary SQLite location.
     $startInfo.Environment['CODEX_SQLITE_HOME'] = $sqliteRoot
 
-    $process = [Diagnostics.Process]::new()
-    $process.StartInfo = $startInfo
-    if (-not $process.Start()) { throw 'No se pudo iniciar app-server.' }
+    $process = [Diagnostics.Process]::Start($startInfo)
+    if (-not $process) { throw 'No se pudo iniciar app-server.' }
     $report.cleanup.processId = $process.Id
-    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $stderrTask = $process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
 
-    Send-JsonLine $process.StandardInput @{ jsonrpc = '2.0'; method = 'initialize'; id = 1; params = @{ clientInfo = @{ name = 'codex-monitor-diagnostic'; title = 'Codex Monitor Diagnostic'; version = '0D' } } }
+    Send-JsonLine $process.StandardInput @{ method = 'initialize'; id = 1; params = @{ clientInfo = @{ name = 'codex-monitor-diagnostic'; title = 'Codex Monitor Diagnostic'; version = '0D' } } }
     $initialize = Read-Response $process.StandardOutput 1
-    if ($null -ne $initialize.error) { throw 'initialize devolvió un error.' }
+    if (-not (Test-RpcResult $initialize 'initialize')) { throw 'initialize devolvió un error.' }
 
     $report.sqliteIsolation.filesCreated = @(Get-ChildItem -LiteralPath $sqliteRoot -Recurse -File -Force | ForEach-Object { [ordered]@{ name = $_.Name; length = $_.Length } })
-    $report.sqliteIsolation.observed = @($report.sqliteIsolation.filesCreated).Count -gt 0
+    $report.sqliteIsolation.observed = @($report.sqliteIsolation.filesCreated | Where-Object name -Like '*.sqlite*').Count -gt 0
     if (-not $report.sqliteIsolation.observed) {
         $report.stoppedReason = 'TEMP_SQLITE_UNUSED_STOPPED: no se consultó la cuenta para evitar usar SQLite no aislado.'
         return
     }
 
-    Send-JsonLine $process.StandardInput @{ jsonrpc = '2.0'; method = 'initialized' }
+    Send-JsonLine $process.StandardInput @{ method = 'initialized' }
     $report.handshake = 'PASS'
 
-    Send-JsonLine $process.StandardInput @{ jsonrpc = '2.0'; method = 'account/rateLimits/read'; id = 2 }
+    Send-JsonLine $process.StandardInput @{ method = 'account/rateLimits/read'; id = 2 }
     $firstRateLimits = Read-Response $process.StandardOutput 2
-    if ($null -ne $firstRateLimits.error) { throw 'account/rateLimits/read devolvió un error.' }
+    if (-not (Test-RpcResult $firstRateLimits 'account/rateLimits/read')) { throw 'account/rateLimits/read devolvió un error.' }
     $report.rateLimits.status = 'PASS'
 
     $report.rateLimits.snapshot1 = @(Convert-RateLimitSnapshot $firstRateLimits)
@@ -218,9 +157,9 @@ try {
         }
     } else { $report.credits.resetCredits = 'NO_DEVUELTO' }
 
-    Send-JsonLine $process.StandardInput @{ jsonrpc = '2.0'; method = 'account/usage/read'; id = 3 }
+    Send-JsonLine $process.StandardInput @{ method = 'account/usage/read'; id = 3 }
     $usage = Read-Response $process.StandardOutput 3
-    if ($null -ne $usage.error) { throw 'account/usage/read devolvió un error.' }
+    if (-not (Test-RpcResult $usage 'account/usage/read')) { throw 'account/usage/read devolvió un error.' }
     $report.usage.status = 'PASS'
     foreach ($name in @('lifetimeTokens', 'peakDailyTokens', 'longestRunningTurnSec', 'currentStreakDays', 'longestStreakDays')) {
         if ($null -ne $usage.result.summary.PSObject.Properties[$name]) {
@@ -235,25 +174,20 @@ try {
         }
     }
 
-    Send-JsonLine $process.StandardInput @{ jsonrpc = '2.0'; method = 'account/rateLimits/read'; id = 4 }
+    Send-JsonLine $process.StandardInput @{ method = 'account/rateLimits/read'; id = 4 }
     $secondRateLimits = Read-Response $process.StandardOutput 4
-    $report.reuse = if ($null -eq $secondRateLimits.error) { 'REUTILIZACION_PASS' } else { 'REUTILIZACION_FAIL' }
-    if ($null -eq $secondRateLimits.error) { $report.rateLimits.snapshot2 = @(Convert-RateLimitSnapshot $secondRateLimits) }
+    $valid = Test-RpcResult $secondRateLimits 'account/rateLimits/read'
+    $report.reuse = if ($valid) { 'REUTILIZACION_PASS' } else { 'REUTILIZACION_FAIL' }
+    if ($valid) { $report.rateLimits.snapshot2 = @(Convert-RateLimitSnapshot $secondRateLimits) }
 }
 catch {
     $report.stoppedReason = $_.Exception.Message
 }
 finally {
-    if ($null -ne $process) {
-        try { $process.StandardInput.Close() } catch {}
-        if (-not $process.WaitForExit(8000)) {
-            try { $process.Kill(); $report.cleanup.forcedKill = $true; $process.WaitForExit(5000) | Out-Null } catch {}
-        }
-        $report.cleanup.terminated = $process.HasExited
-    }
-    if ($created -and (Test-Path -LiteralPath $sqliteRoot)) {
-        Remove-Item -LiteralPath $sqliteRoot -Recurse -Force
-        $report.sqliteIsolation.cleanup = -not (Test-Path -LiteralPath $sqliteRoot)
-    }
+    $closed = Close-CodexProcess $process $(if ($created) { $sqliteRoot })
+    $report.cleanup.terminated = $closed.terminated
+    $report.cleanup.forcedKill = $closed.forcedKill
+    $report.sqliteIsolation.cleanup = $closed.cleanup
+    if (-not $closed.terminated -or -not $closed.cleanup) { $report.stoppedReason = 'Cierre o limpieza sin confirmar.' }
     $report | ConvertTo-Json -Depth 12
 }
