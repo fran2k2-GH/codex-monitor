@@ -6,14 +6,8 @@ param()
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class CodexMonitorNative {
-  [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern bool DestroyIcon(IntPtr handle);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
-}
-'@
+$null = [Windows.Forms.Application]::SetHighDpiMode([Windows.Forms.HighDpiMode]::PerMonitorV2)
+[Windows.Forms.Application]::EnableVisualStyles()
 $references = @(
   [ComponentModel.Component].Assembly.Location
   [Drawing.Color].Assembly.Location
@@ -22,250 +16,9 @@ $references = @(
   [Windows.Forms.ProfessionalColorTable].Assembly.Location
   (Get-ChildItem -LiteralPath $PSHOME -Filter 'System.Private.Windows*.dll').FullName
 ) | Where-Object { $_ } | Select-Object -Unique
-Add-Type -ReferencedAssemblies ($references + 'System.Runtime.InteropServices') -Path (Join-Path $PSScriptRoot 'MonitorTray.cs')
-Add-Type -ReferencedAssemblies $references @'
-using System.Drawing;
-using System.Windows.Forms;
-public sealed class MonitorCheckBox : CheckBox {
-  public Color Accent { get; set; }
-  public Color DisabledText { get; set; }
-  public Color SoftFill { get; set; }
-  public Color Outline { get; set; }
-  public int BoxSize => System.Math.Min(Height - 4, System.Math.Max(17, Font.Height));
-  public int TextStart => 2 + BoxSize + BoxSize / 2;
-  private bool hover;
-
-  public MonitorCheckBox() { DoubleBuffered = true; }
-  protected override void OnMouseEnter(System.EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
-  protected override void OnMouseLeave(System.EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
-  protected override void OnPaint(PaintEventArgs e) {
-    if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
-    var g = e.Graphics;
-    // CheckBox es opaco. El búfer reutilizado puede contener píxeles de otra fila.
-    g.Clear(BackColor);
-    var state = g.Save();
-    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-    float s = BoxSize - 1, x = 2, y = (Height - BoxSize) / 2;
-    float d = s * .55f;
-    var ink = Enabled ? Accent : Outline;
-    using (var path = new System.Drawing.Drawing2D.GraphicsPath())
-    using (var brush = new SolidBrush(Checked ? SoftFill : BackColor))
-    using (var edge = new Pen(hover && Enabled ? Accent : (Checked ? Color.FromArgb(110, ink) : Outline), s / 15f)) {
-      path.AddArc(x, y, d, d, 180, 90);
-      path.AddArc(x+s-d, y, d, d, 270, 90);
-      path.AddArc(x+s-d, y+s-d, d, d, 0, 90);
-      path.AddArc(x, y+s-d, d, d, 90, 90);
-      path.CloseFigure();
-      g.FillPath(brush, path);
-      g.DrawPath(edge, path);
-    }
-    if (Checked) {
-      using (var tick = new Pen(ink, s * .135f)) {
-        tick.StartCap = tick.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-        tick.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
-        g.DrawLines(tick, new PointF[] {
-          new PointF(x+s*.23f, y+s*.51f), new PointF(x+s*.43f, y+s*.70f), new PointF(x+s*.78f, y+s*.31f)
-        });
-      }
-    }
-    g.Restore(state);
-    var text = new Rectangle(TextStart, 0, Width - TextStart - 2, Height);
-    var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding |
-                TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform;
-    if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
-    TextRenderer.DrawText(g, Text, Font, text, Enabled ? ForeColor : DisabledText, flags);
-    if (Focused && ShowFocusCues)
-      ControlPaint.DrawFocusRectangle(g, new Rectangle(0,0,Width-1,Height-1), ForeColor, BackColor);
-  }
-}
-public sealed class MonitorComboBox : ComboBox {
-  public Color Accent { get; set; }
-  public Color Outline { get; set; }
-  public Color HighlightFill { get; set; }
-  private bool hover;
-
-  public MonitorComboBox() {
-    DropDownStyle = ComboBoxStyle.DropDownList;
-    DrawMode = DrawMode.OwnerDrawFixed;
-    SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
-    DoubleBuffered = true;
-  }
-  protected override void OnMouseEnter(System.EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
-  protected override void OnMouseLeave(System.EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
-  protected override void OnGotFocus(System.EventArgs e) { base.OnGotFocus(e); Invalidate(); }
-  protected override void OnLostFocus(System.EventArgs e) { base.OnLostFocus(e); RefreshHover(); }
-  protected override void OnDropDown(System.EventArgs e) { base.OnDropDown(e); Invalidate(); }
-  protected override void OnDropDownClosed(System.EventArgs e) { base.OnDropDownClosed(e); RefreshHover(); }
-  protected override void OnSelectedIndexChanged(System.EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
-  private void RefreshHover() {
-    hover = ClientRectangle.Contains(PointToClient(MousePosition));
-    Invalidate();
-  }
-
-  private void DrawLabel(Graphics g, Rectangle bounds, int index, Color color) {
-    if (index < 0 || index >= Items.Count) return;
-    bounds.Inflate(-Font.Height / 2, 0);
-    TextRenderer.DrawText(g, GetItemText(Items[index]), Font, bounds, color,
-      TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
-      TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform);
-  }
-
-  // Windows mantiene la lista, la selección, la accesibilidad y la navegación.
-  protected override void OnDrawItem(DrawItemEventArgs e) {
-    bool selected = (e.State & DrawItemState.Selected) != 0;
-    using (var fill = new SolidBrush(selected ? HighlightFill : BackColor))
-      e.Graphics.FillRectangle(fill, e.Bounds);
-    DrawLabel(e.Graphics, e.Bounds, e.Index, selected ? Accent : ForeColor);
-  }
-  protected override void OnPaint(PaintEventArgs e) {
-    var g = e.Graphics;
-    g.Clear(Parent?.BackColor ?? BackColor);
-    if (Height < 8 || Width < Height) return;
-    var state = g.Save();
-    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-    float w = Width-2, h = Height-2, d = h*.54f;
-    bool active = Focused || DroppedDown;
-    using (var path = new System.Drawing.Drawing2D.GraphicsPath())
-    using (var fill = new SolidBrush(BackColor))
-    using (var edge = new Pen(active || hover ? Accent : Outline, active ? 1.65f : 1f)) {
-      path.AddArc(1,1,d,d,180,90);
-      path.AddArc(1+w-d,1,d,d,270,90);
-      path.AddArc(1+w-d,1+h-d,d,d,0,90);
-      path.AddArc(1,1+h-d,d,d,90,90);
-      path.CloseFigure();
-      g.FillPath(fill,path);
-      g.DrawPath(edge,path);
-    }
-    float x = Width - Height*.55f, y = Height*.5f, a = Height*.125f, b = (DroppedDown ? -1 : 1)*a*.5f;
-    using (var pen = new Pen(Accent, System.Math.Max(1.5f, Height*.055f))) {
-      pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-      pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
-      g.DrawLines(pen, new PointF[] {new PointF(x-a,y-b),new PointF(x,y+b),new PointF(x+a,y-b)});
-    }
-    g.Restore(state);
-    DrawLabel(g, new Rectangle(0,0,Width-Height,Height), SelectedIndex, ForeColor);
-  }
-}
-public sealed class UsageTip : Control {
-  public string[] Titles;
-  public double[] Percent;
-  public Color[] Inks;
-  public Color Track;
-  public Color Detail;
-  public Font Small;
-  public string Updated;
-  protected override CreateParams CreateParams {
-    get {
-      var p = base.CreateParams;
-      p.Style = unchecked((int)0x80000000); // WS_POPUP
-      p.ExStyle |= 0x08000000 | 0x80 | 0x20; // Sin activar, ventana auxiliar y transparente al ratón.
-      return p;
-    }
-  }
-  public UsageTip() {
-    Visible = false;
-    SetTopLevel(true);
-    SetStyle(ControlStyles.Selectable, false);
-    DoubleBuffered = true;
-  }
-  public void Place(Point point, Rectangle area) {
-    int unit = Font.Height;
-    int width = 12*unit, height = (Titles.Length * 2 + 2)*unit + unit/2;
-    int x = System.Math.Clamp(point.X-width/2, area.Left+4, area.Right-width-4);
-    int y = point.Y-height-unit;
-    if (y < area.Top) y = point.Y+unit;
-    SetBounds(x, System.Math.Clamp(y,area.Top+4,area.Bottom-height-4),width,height);
-    using (var path = new System.Drawing.Drawing2D.GraphicsPath()) {
-      path.AddArc(0,0,unit,unit,180,90);
-      path.AddArc(width-unit,0,unit,unit,270,90);
-      path.AddArc(width-unit,height-unit,unit,unit,0,90);
-      path.AddArc(0,height-unit,unit,unit,90,90);
-      path.CloseFigure();
-      Region = new Region(path);
-    }
-  }
-  protected override void OnPaint(PaintEventArgs e) {
-    var g=e.Graphics;
-    g.Clear(BackColor);
-    g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-    int u=Font.Height, left=2*u/3, width=Width-2*left, top=u/2;
-    var flags=TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
-    for (int i=0;i<Titles.Length;i++) {
-      var line=new Rectangle(left,top,width,u);
-      TextRenderer.DrawText(g,Titles[i],Font,line,ForeColor,flags);
-      TextRenderer.DrawText(g,Percent[i].ToString("0.##")+" %",Font,line,Inks[i],flags|TextFormatFlags.Right);
-      int y=top+u+u/3;
-      using(var pen=new Pen(Track,u*.25f)) {
-        pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
-        int x=left+2, span=width-4;
-        g.DrawLine(pen,x,y,x+span,y);
-        pen.Color=Inks[i];
-        if(Percent[i]>0) g.DrawLine(pen,x,y,x+(float)(span*Percent[i]/100),y);
-      }
-      top+=2*u;
-    }
-    using(var rule=new Pen(Track)) g.DrawLine(rule,left,top,Width-left,top);
-    TextRenderer.DrawText(g,Updated,Small,new Rectangle(left,top,width,Height-top),Detail,flags);
-  }
-}
-public sealed class AccountRow : ToolStripLabel {
-  public string Account { get; set; }
-  public string Plan { get; set; }
-  public Color Fill { get; set; }
-  public Color Ink { get; set; }
-  protected override void OnPaint(PaintEventArgs e) {
-    var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-    int h = Font.Height + 4, y = (Height-h)/2;
-    int w = TextRenderer.MeasureText(e.Graphics, Plan, Font, Size.Empty, flags).Width + h;
-    int x = 5;
-    if (!string.IsNullOrEmpty(Account)) {
-      int used = System.Math.Min(Width-w-22, TextRenderer.MeasureText(e.Graphics, Account, Font, Size.Empty, flags).Width + 2);
-      TextRenderer.DrawText(e.Graphics, Account, Font, new Rectangle(x,0,used,Height), ForeColor, flags|TextFormatFlags.EndEllipsis);
-      x += used + 10;
-    }
-    using (var path = new System.Drawing.Drawing2D.GraphicsPath())
-    using (var fill = new SolidBrush(Fill)) {
-      path.AddArc(x,y,h,h,90,180);
-      path.AddArc(x+w-h,y,h,h,270,180);
-      path.CloseFigure();
-      e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-      e.Graphics.FillPath(fill,path);
-    }
-    TextRenderer.DrawText(e.Graphics, Plan, Font, new Rectangle(x,y,w,h), Ink, flags|TextFormatFlags.HorizontalCenter);
-  }
-}
-public sealed class LimitRow : ToolStripLabel {
-  public string Caption { get; set; }
-  public string ValueText { get; set; }
-  public Color CaptionColor { get; set; }
-  public Color TrackColor { get; set; }
-  public double Fraction { get; set; }
-
-  protected override void OnPaint(PaintEventArgs e) {
-    var rect = new Rectangle(2, Padding.Top, Width - 4, Height - Padding.Vertical);
-    var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-    TextRenderer.DrawText(e.Graphics, Caption, Font, rect, CaptionColor, flags);
-    TextRenderer.DrawText(e.Graphics, ValueText, Font, rect, ForeColor, flags | TextFormatFlags.Right);
-    int h = System.Math.Max(4, Font.Height / 4);
-    var bar = new Rectangle(5, Height - h - 2, Width - 10, h);
-    using (var track = new SolidBrush(TrackColor))
-    using (var fill = new SolidBrush(ForeColor)) {
-      e.Graphics.FillRectangle(track, bar);
-      bar.Width = (int)System.Math.Round(bar.Width * Fraction);
-      e.Graphics.FillRectangle(fill, bar);
-    }
-  }
-}
-public sealed class CodexMonitorColorTable : ProfessionalColorTable {
-  public bool Dark { get; set; }
-  public override Color ToolStripDropDownBackground => Dark ? Color.FromArgb(32,43,57) : Color.White;
-  public override Color MenuItemSelected => Dark ? Color.FromArgb(48,72,89) : Color.FromArgb(224,243,240);
-  public override Color MenuItemBorder => MenuItemSelected;
-  public override Color SeparatorLight => Dark ? Color.FromArgb(66,81,104) : Color.FromArgb(222,229,238);
-  public override Color SeparatorDark => SeparatorLight;
-  public override Color MenuBorder => SeparatorLight;
-}
-'@
+# Una compilación local para todas las vistas. Evita mantener varios contextos de compilación.
+$viewFiles = 'Controles.cs','MonitorTray.cs','Estilo.cs','Actividad.cs','Ayudas.cs','Detalles.cs' | ForEach-Object {Join-Path $PSScriptRoot $_}
+Add-Type -ReferencedAssemblies ($references + @([Microsoft.Win32.Registry].Assembly.Location,'System.Runtime.InteropServices','System.Linq','System.Collections','System.ObjectModel')) -Path $viewFiles
 
 $script:closing = $false
 $script:updating = $false
@@ -282,6 +35,7 @@ $script:state = [ordered]@{
 . (Join-Path $PSScriptRoot 'startup.ps1')
 . (Join-Path $PSScriptRoot 'settings.ps1')
 . (Join-Path $PSScriptRoot 'updates.ps1')
+. (Join-Path $PSScriptRoot 'actividad.ps1')
 
 function To-LocalTime($unix) {
   if (($unix -isnot [long] -and $unix -isnot [int]) -or $unix -le 0 -or $unix -gt 253402300799) { return }
@@ -336,8 +90,31 @@ function Set-RateLimits($response) {
   $map = $result.rateLimitsByLimitId
   $group = $map.codex
   $reserve = $null
-  foreach ($entry in $map.PSObject.Properties) {
-    if ($entry.Value.limitName -eq 'gpt-reserve') { $reserve = New-Limit $entry.Value.primary 'primary' }
+  $additional=@()
+  $restrictions=@()
+  $index=0
+  $entries=if ($map -is [Collections.IDictionary]) { $map.GetEnumerator() } else { $map.PSObject.Properties }
+  foreach ($entry in $entries) {
+    $bucket=$entry.Value
+    if ($bucket.limitName -eq 'gpt-reserve' -or $bucket.limitId -eq 'gpt-reserve' -or $entry.Name -eq 'gpt-reserve') {
+      $label='Reserva GPT'
+      if (!$reserve) { $reserve=New-Limit $bucket.primary 'primary' }
+      $slots=@('secondary')
+    } elseif ($entry.Name -ne 'codex' -and $bucket.limitId -ne 'codex' -and $bucket.limitName -ne 'codex') {
+      # Los identificadores y nombres de grupos desconocidos no son etiquetas de presentación.
+      $index++
+      $label="Grupo adicional $index"
+      $slots=@('primary','secondary')
+    } else { $slots=@();$label=$null }
+    if ($label) {
+      $reason=Get-RestrictionReason $null $bucket
+      if ($reason) { $restrictions+="$label · $reason" }
+      foreach ($slot in $slots) {
+        $extra=New-Limit $bucket.$slot $slot
+        if ($extra) { $additional+=@{limit=$extra;label=$label;reserve=$label -eq 'Reserva GPT'} }
+      }
+      continue
+    }
     if ($null -eq $group -and ($entry.Value.limitId -eq 'codex' -or
         (-not $entry.Value.limitId -and $entry.Value.limitName -eq 'codex'))) { $group = $entry.Value }
   }
@@ -390,12 +167,21 @@ function Set-RateLimits($response) {
   if (-not $response.badge.key -or $script:state.badge.key -cne $response.badge.key) {
     $script:alertState.Clear()
   }
+  if ($script:state.binding -cne $response.binding) {
+    # Dos usuarios distintos pueden compartir el identificador de un mismo espacio.
+    $script:alertState.Clear()
+    Clear-Activity
+    Set-ActivityMessage 'La sesión ha cambiado' 'Pulsa Actualizar para consultar la cuenta actual.' ([bool]$response.binding -and $script:preferences.allowActivity)
+  }
+  $script:state.binding = $response.binding
   $script:state.badge = $response.badge
   $script:state.plan = Get-ConfirmedPlan $response.badge $group
   $script:state.fiveHour = $limits.fiveHour
   $script:state.weekly = $limits.weekly
   $script:state.gptReserve = $reserve
   $script:state.otherRateLimits = $others
+  $script:state.additional=$additional
+  $script:state.restrictions=$restrictions
   $script:state.credits = if ($credits.Count) { [pscustomobject]$credits }
   $script:state.resetCredits = $resets
   $script:state.partial = $partial
@@ -593,8 +379,8 @@ function Add-MenuLabel($text, $font, $color, $top=2) {
                     elseif ($script:dark) {
                       switch ($color) {
                         '#182F4E' { $script:colors.ink }
-                        '#B32C3E' { [Drawing.ColorTranslator]::FromHtml('#FF98A5') }
-                        '#945500' { [Drawing.ColorTranslator]::FromHtml('#FFD183') }
+                        '#B32C3E' { $script:colors.red }
+                        '#945500' { $script:colors.yellow }
                         default { $script:colors.detail }
                       }
                     } else { [Drawing.ColorTranslator]::FromHtml($color) }
@@ -636,7 +422,7 @@ function Add-AccountRow($s) {
   $row.Font = $script:menuDetailFont
   $row.ForeColor = $script:colors.detail
   $row.Ink = $script:colors.heading
-  $row.Fill = [Drawing.ColorTranslator]::FromHtml($(if ($script:dark) { '#16463F' } else { '#DDF3ED' }))
+  $row.Fill = $script:colors.selection
   $row.AutoSize = $false
   $row.Size = [Drawing.Size]::new([int](250*$script:menuHeaderFont.Height/18),($row.Font.Height+10))
   $row.Margin = [Windows.Forms.Padding]::Empty
@@ -645,28 +431,26 @@ function Add-AccountRow($s) {
 function Add-LimitBlock($title,$item) {
   $percent = Get-Remaining $item
   $color = if ($script:dim) { 'gray' } else { Get-ColorName $item }
-  $palette = @{green='#08745F';yellow='#945500';red='#B32C3E';gray='#586678'}
   $label = if ($null -ne $percent) { "$title   ·   $percent %" } else { "$title   ·   —" }
   if ($null -eq $percent -or $script:contrast) {
-    $null = Add-MenuLabel $label $script:menuHeaderFont $palette[$color] 5
+    $null = Add-MenuLabel $label $script:menuHeaderFont '#48586F' 5
   } else {
     $row = [LimitRow]::new()
     $row.Text = $row.AccessibleName = $label
-    if ($script:dark) { $palette = @{green='#66DFCA';yellow='#FFD183';red='#FF98A5';gray='#B8C6D9'} }
     $row.CaptionColor = $script:colors.ink
     $row.TrackColor = $script:colors.line
     $row.Caption = $title
     $row.ValueText = "$percent %"
     $row.Fraction = $percent/100
     $row.Font = $script:menuHeaderFont
-    $row.ForeColor = [Drawing.ColorTranslator]::FromHtml($palette[$color])
+    $row.ForeColor = $script:colors[$color]
     $row.AutoSize = $false
     $row.Size = [Drawing.Size]::new([int](250*$row.Font.Height/18),[int]($row.Font.Height*1.25 + 13))
     $row.Margin = [Windows.Forms.Padding]::Empty
     $row.Padding = [Windows.Forms.Padding]::new(0,5,0,($row.Font.Height/4 + 6))
     $null = $script:menu.Items.Add($row)
   }
-  $null = Add-MenuLabel (Get-ResetText $item.reset) $script:menuDetailFont '#48586F'
+  if ($script:preferences.showAutomatic) { $null = Add-MenuLabel (Get-ResetText $item.reset) $script:menuDetailFont '#48586F' }
 }
 function Add-Action($text,$handler) {
   $action = $script:menu.Items.Add($text)
@@ -686,7 +470,9 @@ function Set-MenuTheme {
     $script:menu.RenderMode = 'System'
   } else {
     $table = [CodexMonitorColorTable]::new()
-    $table.Dark = $script:dark
+    $table.Surface = $script:colors.surface
+    $table.Selection = $script:colors.selection
+    $table.Line = $script:colors.line
     $script:menu.Renderer = [Windows.Forms.ToolStripProfessionalRenderer]::new($table)
   }
   $script:menu.BackColor = $script:colors.surface
@@ -697,7 +483,10 @@ function Set-UpdateInterval {
   $minutes = $script:preferences.intervalMinutes
   # Con el intervalo máximo queda un minuto de margen para recibir la siguiente respuesta.
   $script:staleAfter = [TimeSpan]::FromMinutes([Math]::Max(5,$minutes+1))
-  $script:timer.Interval = $minutes*60000
+  if ($script:timer.Interval -ne $minutes*60000) {
+    $script:timer.Interval = $minutes*60000
+    $script:nextLimits = [Environment]::TickCount64 + $script:timer.Interval
+  }
 }
 
 function Get-MonitorTip([switch]$Rows) {
@@ -707,7 +496,9 @@ function Get-MonitorTip([switch]$Rows) {
   if (Is-Stale) { return 'Datos desactualizados' }
   if ($s.restricted) { return 'Uso restringido' }
   $parts = @()
-  foreach ($limit in @($s.fiveHour,$s.weekly) + $s.otherRateLimits + @($s.gptReserve)) {
+  $visible=@(Get-VisibleLimits $script:preferences)
+  foreach ($row in $visible) {
+    $limit=$row.item
     $remaining = Get-Remaining $limit
     if ($null -eq $remaining) { continue }
     $title = if ($limit -eq $s.gptReserve) { 'Reserva' }
@@ -717,14 +508,15 @@ function Get-MonitorTip([switch]$Rows) {
     $parts += [pscustomobject]@{ title=$title; remaining=$remaining; level=(Get-ColorName $limit) }
   }
   if (-not $parts.Count) {
-    if ($s.hasLimits) { return 'Reinicio por confirmar' }
+    if ($visible.Count) { return 'Reinicio por confirmar' }
+    if ($s.hasLimits -or $s.gptReserve -or $s.additional.Count) { return 'Sin ventanas visibles' }
     return 'Sin límites disponibles'
   }
-  $when = 'Actualizado a las ' + $s.lastSuccessfulRateLimitsUpdate.ToLocalTime().ToString('HH:mm')
+  $when = if ($script:preferences.tipTime) { 'Actualizado a las ' + $s.lastSuccessfulRateLimitsUpdate.ToLocalTime().ToString('HH:mm') }
   if ($Rows) { return @{rows=$parts;when=$when} }
   $labels = @($parts | ForEach-Object { "$($_.title): $($_.remaining) %" })
   $text = $labels -join ' · '
-  if ($text.Length + 1 + $when.Length -le 63) { return $text + [char]10 + $when }
+  if ($when -and $text.Length + 1 + $when.Length -le 63) { return $text + [char]10 + $when }
   if ($text.Length -le 63) { return $text }
   return $labels[0] + ' · …'
 }
@@ -748,8 +540,6 @@ function Show-UsageTip($Point) {
   }
   $theme = Get-MonitorTheme $script:preferences.theme
   $colors = Get-ThemeColors $theme
-  $inks = if ($theme -eq 'dark') { @{green='#68D3AE';yellow='#F1BE63';red='#FF98A5'} }
-          else { @{green='#08745F';yellow='#945500';red='#B32C3E'} }
   $tip = $script:tipForm = [UsageTip]::new()
   $tip.Font = $script:menuHeaderFont
   $tip.Small = $script:menuDetailFont
@@ -759,7 +549,7 @@ function Show-UsageTip($Point) {
   $tip.Detail = $colors.detail
   $tip.Titles = @($data.rows | ForEach-Object { if ($_.title -eq '5 h') { '5 horas' } else { $_.title } })
   $tip.Percent = @($data.rows | ForEach-Object { $_.remaining })
-  $tip.Inks = @($data.rows | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($inks[$_.level]) })
+  $tip.Inks = @($data.rows | ForEach-Object { $colors[$_.level] })
   $tip.Updated = $data.when
   $tip.AccessibleName = Get-MonitorTip
   $tip.Place($Point,[Windows.Forms.Screen]::FromPoint($Point).WorkingArea)
@@ -786,11 +576,9 @@ function Initialize-UsageTip {
 function Add-CreditDetails {
   $s = $script:state
   $summary = if ($script:preferences.showResets) { $s.resetCredits }
-  if (-not $s.credits -and -not $summary) { return }
+  $balance=if ($script:preferences.showCredits) { Get-CreditLabel $s.credits }
+  if (!$balance -and !$summary) { return }
   Add-MenuSeparator
-  $balance = if ($s.credits.unlimited) { 'Sin límite' } elseif ($null -ne $s.credits.balance) { $s.credits.balance }
-             elseif ($s.credits.hasCredits) { 'Disponibles' } elseif ($s.credits.hasCredits -is [bool]) { 'Sin créditos' }
-             elseif ($s.credits) { 'Saldo sin confirmar' }
   if ($balance) {
     $title = if ($script:dim) { "Último saldo · $balance" } else { "Créditos · $balance" }
     $null = Add-MenuLabel $title $script:menuHeaderFont '#182F4E'
@@ -818,6 +606,9 @@ function Add-CreditDetails {
 }
 
 function Refresh-Ui {
+  Sync-Activity
+  Update-DetailView
+  if ($script:settingsForm -and !$script:settingsForm.IsDisposed) { Update-SettingsPreview $script:settingsForm }
   $s = $script:state
   $stale = Is-Stale
   $script:dim = $stale -or $s.rateLimitsError -or $s.restricted
@@ -829,7 +620,7 @@ function Refresh-Ui {
             elseif ($script:updating) { 'Actualizando…' }
             elseif (-not $when) { 'Esperando datos…' }
             elseif ($stale) { 'Datos desactualizados' }
-            elseif (-not $s.hasLimits) { 'Sin límites válidos de Codex' }
+            elseif (-not $s.hasLimits -and !$s.gptReserve -and !$s.additional.Count) { 'Sin límites válidos de Codex' }
             elseif ($s.partial) { 'Lectura parcial' }
             else { 'Actualizado' }
   Hide-UsageTip
@@ -844,7 +635,8 @@ function Refresh-Ui {
     }
     $null = Add-MenuLabel 'Codex Monitor' $script:menuTitleFont '#182F4E' 9
     if ($when -and !$s.rateLimitsError) { Add-AccountRow $s }
-    $info = if ($when -and $s.rateLimitsError) { "$status · Última lectura $when" }
+    $info = if (!$script:preferences.showTime) { $status }
+            elseif ($when -and $s.rateLimitsError) { "$status · Última lectura $when" }
             elseif ($when) { "$status · $when" } else { $status }
     $null = Add-MenuLabel $info $script:menuDetailFont '#48586F'
     if ($script:settingsNotice) { $null = Add-MenuLabel 'Revisa la configuración' $script:menuDetailFont '#945500' }
@@ -859,21 +651,21 @@ function Refresh-Ui {
       }
     }
     if ($s.rateLimitsError -and $stale -and $when) { $null = Add-MenuLabel 'Datos desactualizados' $script:menuHeaderFont '#945500' }
-    if ($s.hasLimits -or $s.gptReserve) {
+    if ($s.restrictions.Count) { $null=Add-MenuLabel 'Restricción adicional · Ver Detalles' $script:menuDetailFont '#945500' }
+    $visible=@(Get-VisibleLimits $script:preferences)
+    if ($visible.Count) {
       Add-MenuSeparator
       $heading = if ($script:dim) { 'RESTANTE · ÚLTIMA LECTURA' } else { 'CAPACIDAD RESTANTE' }
       $null = Add-MenuLabel $heading $script:menuDetailFont '#48586F'
-      if ($s.fiveHour) { Add-LimitBlock '5 horas' $s.fiveHour }
-      if ($s.weekly) { Add-LimitBlock 'Semana' $s.weekly }
-      foreach ($other in $s.otherRateLimits) {
-        $title = if ($other.duration) { Format-HistoryDuration $other.duration } else { 'Sin duración' }
-        Add-LimitBlock $title $other
-      }
-      if ($s.gptReserve) { Add-LimitBlock 'GPT Reserve' $s.gptReserve }
+      foreach ($row in $visible) { Add-LimitBlock $row.name $row.item }
     }
+    $extraCount=@($s.additional | Where-Object { if ($_.reserve) { $script:preferences.showReserve } else { $script:preferences.showOther } }).Count
+    if ($extraCount) { $null=Add-MenuLabel "Otras ventanas en Detalles · $extraCount" $script:menuDetailFont '#48586F' }
     Add-CreditDetails
     if ($s.historyError) { $null = Add-MenuLabel 'No se pudo guardar el histórico' $script:menuDetailFont '#B32C3E' }
     Add-MenuSeparator
+    $null = Add-Action '&Detalles…' { Show-Details }
+    if ($script:preferences.showActivity) { $null = Add-Action '&Estadísticas…' { Show-Activity } }
     $refresh = Add-Action '&Actualizar ahora' { Invoke-Update 'manual' }
     $refresh.Enabled = -not $script:updating
     $history = Add-Action 'Ver &histórico' { Open-UsageHistory }
@@ -896,6 +688,15 @@ function Refresh-Ui {
 
 function Invoke-Update([ValidateSet('automatic','manual')][string]$UpdateSource='automatic') {
   if ($script:closing -or $script:updating) { return }
+  if ($script:activityPending) {
+    if ($script:limitsQueued -ne 'manual') { $script:limitsQueued=$UpdateSource }
+    $script:activityCancel.Cancel()
+    return
+  }
+  if ($UpdateSource -eq 'manual') {
+    Clear-Activity
+    Set-ActivityMessage 'Actualizando la sesión…' 'Espera a que se confirmen los límites.'
+  }
   $script:updating = $true
   $script:source = $UpdateSource
   $script:worker.Commands.Clear()
@@ -916,6 +717,7 @@ function Invoke-Update([ValidateSet('automatic','manual')][string]$UpdateSource=
   if ($UpdateSource -eq 'manual' -or -not $script:state.lastSuccessfulRateLimitsUpdate -or (Is-Stale)) { Refresh-Ui }
 }
 function Complete-Update {
+  if ($script:activityPending) { Complete-Activity; return }
   if (-not $script:pending.IsCompleted) { return }
   $script:poll.Stop()
   $alerts = @()
@@ -941,6 +743,10 @@ function Complete-Update {
     }
   } finally { $script:pending = $null; $script:updating = $false }
   Refresh-Ui
+  if ($script:source -eq 'manual' -and $script:activityForm -and (Test-ActivityAllowed)) {
+    Set-ActivityMessage 'Límites actualizados' 'Pulsa Actualizar para consultar la actividad de la cuenta.' $true
+  }
+  Start-QueuedActivity
   if ($script:source -eq 'manual' -and $script:state.rateLimitsError) {
     $null = $script:notify.TryShowBalloonTip(3000,'Codex Monitor','Revisa la sesión de Codex y vuelve a intentarlo.',[Windows.Forms.ToolTipIcon]::Warning)
   } elseif ($alerts.Count -and -not (Test-AlertsPaused)) {
@@ -956,6 +762,12 @@ function Toggle-Alerts {
 function Close-Monitor {
   if ($script:closing) { return }
   $script:closing = $true
+  Clear-Activity
+  foreach ($form in $script:detailsForm,$script:activityForm,$script:settingsForm) {
+    if ($form -and !$form.IsDisposed) { $form.Close() }
+  }
+  if ($script:cacheTimer) { $script:cacheTimer.Dispose() }
+  [Pizarra.Estilo]::Liberar()
   Stop-ReleaseChecks
   Hide-UsageTip
   if ($script:tipTimer) { $script:tipTimer.Dispose(); $script:tipTimer=$null }
@@ -971,7 +783,8 @@ function Close-Monitor {
   $script:menuHeaderFont.Dispose()
   $script:menuDetailFont.Dispose()
   try {
-    if ($script:pending) { $script:worker.Stop() }
+    if ($script:pending -or $script:activityPending) { $script:worker.Stop() }
+    if ($script:activityCancel) { $script:activityCancel.Dispose() }
     $script:worker.Commands.Clear()
     try { $null = $script:worker.AddScript('Stop-Server').Invoke() }
     catch {
@@ -1007,16 +820,32 @@ function Initialize-MonitorUi {
   $script:worker = New-MonitorWorker
   $script:timer = [Windows.Forms.Timer]::new()
   Set-UpdateInterval
-  $script:timer.Add_Tick({ Invoke-Update })
+  $script:timer.Add_Tick({
+    $script:nextLimits = [Environment]::TickCount64 + $script:timer.Interval
+    Invoke-Update
+  })
+  $script:cacheTimer = [Windows.Forms.Timer]::new()
+  $script:cacheTimer.Interval=1800000
+  $script:cacheTimer.Add_Tick({
+    Clear-Activity
+    Set-ActivityMessage 'Lectura caducada' 'Pulsa Actualizar para renovar la información.' (Test-ActivityAllowed)
+  })
   $script:poll = [Windows.Forms.Timer]::new()
   $script:poll.Interval = 150
   $script:poll.Add_Tick({ Complete-Update })
   $script:displayClock = [Windows.Forms.Timer]::new()
   $script:displayClock.Interval = 15000
-  $script:displayClock.Add_Tick({ Refresh-Ui })
+  $script:displayClock.Add_Tick({
+    if ($script:menu.Visible) { Refresh-Ui }
+    else {
+      Sync-Activity
+      Update-DetailView
+      if ($script:settingsForm) { Update-SettingsPreview $script:settingsForm }
+    }
+  })
   $script:menu.Add_Opening({ Hide-UsageTip; Set-MenuTheme; Refresh-Ui })
   $script:menu.Add_Opened({ $script:displayClock.Start() })
-  $script:menu.Add_Closed({ $script:displayClock.Stop() })
+  $script:menu.Add_Closed({ Sync-ViewClock })
   $script:notify.Add_MouseMove({
     $second = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     if ($second -ne $script:lastHover) {

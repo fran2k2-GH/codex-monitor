@@ -1,4 +1,4 @@
-$script:monitorVersion = '1.1.0'
+$script:monitorVersion = '1.2.0'
 $script:releaseApi = 'https://api.github.com/repos/fran2k2-GH/codex-monitor/releases/latest'
 $script:releasePage = 'https://github.com/fran2k2-GH/codex-monitor/releases'
 

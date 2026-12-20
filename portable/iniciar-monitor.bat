@@ -6,4 +6,5 @@ if not defined MONITOR_PWSH (
   pause
   exit /b 1
 )
-start "" "%MONITOR_PWSH%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0codex-monitor.ps1"
+set "MONITOR_SCRIPT=%~dp0codex-monitor.ps1"
+"%MONITOR_PWSH%" -NoLogo -NoProfile -NonInteractive -Command "Start-Process -FilePath $env:MONITOR_PWSH -WindowStyle Hidden -ArgumentList ('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File '+[char]34+$env:MONITOR_SCRIPT+[char]34)"

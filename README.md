@@ -1,6 +1,8 @@
-# Codex Monitor · 1.1.0
+# Codex Monitor · 1.2.0
 
-Consulta desde la bandeja de Windows cuánta capacidad te queda, qué cuenta corresponde a la lectura y cuándo se reinicia cada ventana. Abre el menú con el botón derecho.
+Consulta desde la bandeja de Windows cuánta capacidad te queda, qué cuenta corresponde a la lectura y cuándo se reinicia cada ventana. Abre el menú con el botón derecho. Desde **Detalles** puedes revisar la última lectura y en **Estadísticas** consultar la actividad agregada de tu cuenta.
+
+La interfaz Pizarra y azul adapta los paneles al tema y la escala de Windows. Los controles C# se compilan juntos al iniciar para reducir el consumo de memoria.
 
 Proyecto comunitario independiente, sin afiliación ni respaldo de OpenAI. Interfaz en castellano.
 
@@ -11,16 +13,16 @@ Proyecto comunitario independiente, sin afiliación ni respaldo de OpenAI. Inter
 
 ![Panel compacto con la capacidad restante de cinco horas y semanal](assets/screenshots/codex-monitor-tray-tooltip.png)
 
-Las capturas usan datos ficticios. Para ver la etiqueta junto al correo, activa **Configuración → Información visible → Mostrar el plan de suscripción**. El contenido depende de lo que comunique tu sesión.
+Las capturas usan datos ficticios. Para ver la etiqueta junto al correo, activa **Configuración → Avanzada → Plan de suscripción**. El contenido depende de lo que comunique tu sesión.
 
 ## Inicio rápido
 
 1. Necesitas Windows de escritorio, PowerShell 7 para Windows (`pwsh.exe` en PATH) y una sesión iniciada de ChatGPT/Codex con el entorno local de Codex instalado en `%LOCALAPPDATA%\OpenAI\Codex\bin`. Comprueba que puedas ver tu uso en ChatGPT.
-2. Descarga `Codex-Monitor-1.1.0.zip` y `Codex-Monitor-1.1.0-SHA256.txt` desde [GitHub Releases](https://github.com/fran2k2-GH/codex-monitor/releases). En la carpeta de descarga, ejecuta `Get-FileHash .\Codex-Monitor-1.1.0.zip -Algorithm SHA256` en PowerShell. Compara los 64 caracteres del resultado con la suma publicada. Si difieren, detente. Extrae el ZIP en una carpeta nueva de confianza. Conserva juntas las carpetas `portable`, `assets` y `tools`, incluido `portable\MonitorTray.cs`.
+2. Descarga [Codex-Monitor-1.2.0.zip](https://github.com/fran2k2-GH/codex-monitor/releases/download/v1.2.0/Codex-Monitor-1.2.0.zip) y su [suma SHA-256](https://github.com/fran2k2-GH/codex-monitor/releases/download/v1.2.0/Codex-Monitor-1.2.0-SHA256.txt). Compara la suma con el resultado de `Get-FileHash Codex-Monitor-1.2.0.zip -Algorithm SHA256`. Si coinciden, extrae el ZIP en una carpeta nueva y estable. Conserva juntas las carpetas `portable`, `assets` y `tools` y todos los archivos C# y PowerShell.
 3. Abre `portable\iniciar-monitor.vbs` para arrancar sin consola con Windows Script Host. Si tu equipo no admite VBScript, usa `portable\iniciar-monitor.bat`, que puede mostrar una consola brevemente. Busca el icono de dos franjas en la bandeja, también entre los iconos ocultos. La primera consulta puede tardar varios segundos.
 4. Abre **Configuración** para ajustar el inicio con Windows, la frecuencia, el tema, la información visible y los avisos. La comprobación automática de versiones en GitHub es **voluntaria y viene desactivada**.
 
-**Entorno comprobado** en Windows de escritorio 10.0.26300, PowerShell 7.7.0 y codex-cli 0.167.0-alpha.4.1. Otras combinaciones pueden requerir cambios. La detección comprueba la respuesta a `--version`. Usa instalaciones y carpetas de confianza, ya que el monitor no verifica la firma del ejecutable.
+**Entorno de prueba** con Windows de escritorio 10.0.26300 y PowerShell 7.7.0. El desarrollo de la actividad utiliza el contrato observado en codex-cli 0.167.0-alpha.4.1 y respuestas de ensayo. Otras combinaciones pueden requerir cambios. La detección comprueba la respuesta a `--version`. Usa instalaciones y carpetas de confianza, ya que el monitor no verifica la firma del ejecutable.
 
 Cada lanzador utiliza `-ExecutionPolicy Bypass` solo para el proceso que ejecuta el script. Revisa los archivos antes de ejecutarlos. No hace falta instalar servicios ni cambiar la política global. Solo se permite una instancia por sesión de Windows.
 
@@ -33,7 +35,10 @@ Cada lanzador utiliza `-ExecutionPolicy Bypass` solo para el proceso que ejecuta
 - **Actualizar cada** permite elegir 1, 2 o 5 minutos. El intervalo inicial es un minuto. **Actualizar ahora** sigue disponible en el menú.
 - **Tema** sigue el sistema de forma predeterminada. También puedes elegir claro u oscuro. El alto contraste de Windows tiene preferencia. Algunos controles y la barra de título los dibuja Windows.
 - En los dos desplegables, pulsa **F4** para abrir la lista, usa las flechas para recorrerla y pulsa **Intro** para elegir o **Esc** para cerrarla. **Espacio** marca o desmarca la casilla que tiene el foco.
-- **Información visible** permite elegir por separado el correo enmascarado, el plan, los reinicios adicionales y la explicación de las restricciones. El correo conserva la elección anterior. El plan viene oculto y las dos últimas opciones vienen activadas. La separación interna de las lecturas sigue funcionando con las cuatro opciones desactivadas.
+- **General → Privacidad y consultas** controla el correo enmascarado y el permiso para consultar la actividad. El permiso empieza desactivado.
+- **Avanzada** agrupa 13 opciones de visualización. **Esencial**, el perfil de una instalación nueva, incluye las ventanas de cinco horas y semana que existan, las horas de actualización y los reinicios automáticos. **Ampliado** añade el plan confirmado, otras ventanas, la reserva GPT, créditos, reinicios adicionales, motivos de restricción y el acceso a Estadísticas.
+- Al cambiar cualquier elemento de presentación se activa **Personalizado**. El modo elegido no altera el correo, los avisos, las consultas, el inicio ni las actualizaciones. Los errores y restricciones importantes se indican siempre. Las franjas del icono y el histórico de capacidad siguen funcionando aunque ocultes una fila.
+- **Vista previa** resume el menú y el panel con la última lectura disponible. La hora del menú y la del panel se eligen por separado. Los reinicios adicionales pueden aparecer en el menú, en Detalles o en ambos. El desplazamiento vertical permite recorrer las vistas extensas.
 - **Panel visual al pasar el ratón por el icono** muestra una barra por ventana disponible y la hora de la lectura. Si prefieres texto, desmárcalo y pulsa **Guardar**. El alto contraste usa el texto de Windows.
 - **Iniciar con Windows** usa un único acceso directo para tu usuario, con Windows Script Host. Si se reconoce otra instalación, marca **Actualizar el acceso de inicio con Windows**, pulsa **Guardar** y revisa las rutas antes de confirmar. Si cancelas, se conserva el acceso anterior. No se sustituye ningún enlace desconocido.
 - **Avisos** permite habilitar por separado el 20 % de cinco horas, el ámbar semanal y el rojo semanal. Los tres están activados de forma predeterminada.
@@ -41,11 +46,43 @@ Cada lanzador utiliza `-ExecutionPolicy Bypass` solo para el proceso que ejecuta
 
 Las preferencias se guardan en `%LOCALAPPDATA%\CodexMonitor\settings.json`. El estado del inicio se consulta en el acceso directo. Se reutilizan las opciones reconocidas de archivos anteriores. Si el archivo está dañado se usan los valores iniciales hasta guardar. Los archivos con un esquema posterior están protegidos frente a escritura.
 
+![Perfil y vista previa del menú](assets/screenshots/codex-monitor-avanzada.png)
+
+## Detalles y actividad de la cuenta
+
+**Detalles** reutiliza la última lectura de capacidad y muestra su antigüedad. Distingue las ventanas ordinarias, la reserva GPT, el saldo de créditos, los reinicios adicionales y los avisos de restricción. Los grupos sin nombre confirmado reciben una etiqueta neutra. Se conserva el recuento de reinicios del servicio aunque falten fechas de vencimiento. El tiempo hasta un reinicio automático se calcula con el reloj local.
+
+![Detalles de capacidad](assets/screenshots/codex-monitor-detalles.png)
+
+En **Configuración → Avanzada**, elige **Ampliado** o marca **Ver Estadísticas**. En **General**, activa **Permitir la consulta de actividad bajo demanda** y guarda. Después abre **Estadísticas** en el menú o pulsa **Actualizar** en la ventana ya abierta. El acceso visible por sí solo no autoriza la lectura.
+
+![Actividad de ejemplo con ceros y días sin registro](assets/screenshots/codex-monitor-actividad.png)
+
+### Ayuda en Estadísticas
+
+Deja el puntero sobre el nombre o el valor de un indicador para leer su explicación. También hay ayuda en el título, la fecha de consulta, el selector de periodo, el total o subtotal, la cobertura, las columnas del gráfico y su leyenda. El título y el detalle inferior explican la diferencia entre tokens y cuota.
+
+Pulsa **F1** o **Ayuda · F1** para abrir las explicaciones. Usa las flechas para avanzar o retroceder y **Esc** para cerrar la ayuda. Con el gráfico seleccionado, sus teclas habituales vuelven a funcionar al salir de la ayuda. Las explicaciones se muestran en la propia ventana sin consultar el servicio ni renovar la caché.
+
+![Ayuda sobre tokens acumulados con datos ficticios](assets/screenshots/codex-monitor-ayuda-actividad.png)
+
+### Cómo leer el gráfico
+
+El histórico de actividad puede incluir tanto ChatGPT como Codex. Los indicadores disponibles dependen de la cuenta y de la versión de Codex. Los tokens no se convierten directamente en créditos ni en porcentajes de cuota.
+
+- El resumen de [actividad de la cuenta](https://learn.chatgpt.com/docs/app-server) conserva los tokens acumulados, el pico diario, las rachas actual y máxima en días y la mayor duración de un turno comunicada en segundos. La regla de día activo depende del servicio. El turno más largo no mide tiempo facturado. Los indicadores pueden existir sin serie diaria. «Sin dato» indica que el servicio devolvió un valor nulo, «No disponible» que omitió el campo y «0» un cero comunicado.
+- La vista diaria muestra catorce fechas, la semanal ocho semanas naturales a partir del lunes y la mensual seis meses naturales. Las ventanas de 7, 30 y 90 días terminan el día anterior a la fecha de referencia. Se ofrece la de 90 si la serie se remonta al menos hasta el inicio del intervalo.
+- Usa los botones laterales para navegar por bloques y pulsa sobre las barras para ver los valores. Con el gráfico seleccionado, las flechas, Inicio y Fin cambian el día o periodo. Cambiar de vista no consulta el servicio.
+- Un círculo vacío representa un cero informado. Un guion indica que falta el dato. Las barras rayadas y el rótulo de subtotal señalan periodos abiertos o parciales. La cobertura cuenta días informados frente a fechas transcurridas. El proveedor puede usar otra zona de corte. Si devuelve el día siguiente, la aplicación indica la discrepancia y separa ese valor del gráfico que termina en la fecha local. El acumulado de la cuenta y el subtotal del tramo visible pueden diferir.
+- Los tokens de la cuenta no equivalen a capacidad restante ni a créditos descontados. No se reparten entre conversaciones, modelos o aplicaciones. La cobertura depende del servicio.
+- Solo una apertura con permiso y sin caché válida, o una actualización explícita, pueden solicitar `account/usage/read` sin identificador de hilo. Se comprueba la identidad antes y después en el mismo auxiliar. Al reabrir una serie en memoria se verifica la cuenta con una consulta de identidad sin renovar la vigencia. Con la ventana abierta, un cambio puede pasar inadvertido hasta el siguiente sondeo o hasta que el auxiliar reconozca la nueva sesión. El sondeo de límites tiene prioridad. No se consulta el perfil en segundo plano de forma periódica.
+- La última serie válida se mantiene únicamente en memoria hasta 30 minutos. Se descarta si se detecta cambio de usuario, espacio o auxiliar, si se pierde la vinculación, si se oculta el acceso, al revocar el permiso o al salir. No se modifica el histórico local de porcentajes para guardar actividad. Si has cambiado de sesión, pulsa **Actualizar ahora** en el menú antes de consultar la nueva cuenta.
+
 ## Actualizaciones
 
-En **Configuración → Actualizaciones**, marca **Comprobar nuevas versiones automáticamente** y pulsa **Guardar** para activarla. Al desmarcarla y guardar se detiene la programación. **Restablecer valores** la desactiva al guardar. Si faltan los ajustes, son ilegibles o pertenecen a una versión posterior, la comprobación automática permanece desactivada.
+En **Configuración → General → Actualizaciones**, marca **Comprobar nuevas versiones automáticamente** y pulsa **Guardar** para activarla. Al desmarcarla y guardar se detiene la programación. **Restablecer valores** la desactiva al guardar. Si faltan los ajustes, son ilegibles o pertenecen a una versión posterior, la comprobación automática permanece desactivada.
 
-Las candidatas con esquema 1 podían guardar la activación de fábrica y una activación voluntaria de forma idéntica. Por privacidad, la migración deja la opción desmarcada incluso si ese archivo contiene `autoUpdates=true`. Para continuar las consultas, actívala y guarda. El esquema 2 conserva la decisión entre ejecuciones.
+Las instalaciones con esquema 1 podían guardar la activación de fábrica y una activación voluntaria de forma idéntica. Por privacidad, la migración deja la opción desmarcada incluso si ese archivo contiene `autoUpdates=true`. Para continuar las consultas, actívala y guarda. Los esquemas 2 y 3 conservan esa decisión entre ejecuciones.
 
 Al arrancar o activar la opción se consulta la [última publicación estable del repositorio público](https://api.github.com/repos/fran2k2-GH/codex-monitor/releases/latest) si no se ha consultado en las últimas 24 horas. Se guarda la hora de cada intento, incluso si falla. **Buscar actualizaciones ahora** funciona también con el seguimiento automático desactivado. Las búsquedas manuales respetan las esperas que indique GitHub y posponen la siguiente automática. **Actualizar ahora** en el menú sigue consultando solo el consumo.
 
@@ -58,7 +95,7 @@ El monitor nunca descarga instaladores ni aplica cambios. Para actualizar, abre 
 - **Cuenta**. El menú muestra parte del correo solo cuando coinciden la identidad de la sesión y la referencia de la lectura. Si no puede mostrar ese correo, verás «Cuenta sin identificar». Si falta el identificador de la lectura, se muestran los porcentajes, se descarta la referencia anterior y no se generan avisos ni entradas de histórico para esa lectura.
 - **Plan**. La etiqueta puede aparecer junto al correo o sola. Requiere una identidad vinculada y el mismo código reconocido en la cuenta y en el grupo principal de límites. Se omite si hay discrepancias, caducidad, una modalidad desconocida o un error. La elección de mostrar el plan se guarda localmente. El plan de la cuenta no se añade al histórico.
 - **Al cambiar de cuenta o espacio**, selecciona **Actualizar ahora**. Se vuelve a conectar con Codex. Comprueba el correo enmascarado y contrasta los porcentajes con **Ajustes → Uso**. Dos correos pueden tener la misma máscara. El monitor sigue la sesión de su proceso auxiliar, que puede diferir de la ventana en primer plano. No permite cambiar de cuenta.
-- **Franjas del icono**. Arriba, cinco horas. Abajo, una semana. El gris indica que esa ventana falta, que su reinicio está pendiente de confirmación, que hay un error o restricción, o que la lectura ha caducado. Las demás duraciones y GPT Reserve aparecen como información adicional.
+- **Franjas del icono**. Arriba, cinco horas. Abajo, una semana. El gris indica que esa ventana falta, que su reinicio está pendiente de confirmación, que hay un error o restricción, o que la lectura ha caducado. Las demás duraciones y la reserva GPT son opcionales.
 - **Al pasar el ratón** se abre un panel compacto con las ventanas disponibles, sus porcentajes restantes y la hora local. Se cierra al retirar el puntero, renovar la lectura o abrir el menú. El icono solicita a Windows una sola ayuda emergente mediante el protocolo 4. Si el protocolo o el panel no están disponibles se usa el texto nativo. Ante errores, restricciones o datos caducados también se informa del estado en texto.
 - **Barras**. Indican capacidad restante. Verde por encima del 50 %, ámbar por encima del 20 % y hasta el 50 %, rojo hasta el 20 % incluido. La fecha es local y el tiempo restante aproximado se recalcula al abrir el menú o actualizar. Una fecha vencida necesita una nueva lectura.
 - **Avisos**. En cinco horas se avisa al entrar en rojo. En la semana se avisa al entrar en ámbar o rojo. Los avisos simultáneos se agrupan. La primera lectura, un cambio de cuenta detectado o un cambio de ventana establecen una nueva referencia. **Pausar avisos durante 1 h** silencia estos avisos hasta que transcurra la hora, los reanudes o cierres el programa. Las consultas y el histórico continúan.
@@ -105,9 +142,11 @@ Para compartir un diagnóstico, ejecuta `pwsh -NoProfile -File .\tools\codex-mon
 
 ## Actualización y desinstalación
 
-### Desde 1.0.0
+### Desde 1.1.0 o 1.0.0
 
-1. Selecciona **Salir** en el menú de la bandeja. Conserva la carpeta de 1.0.0 hasta comprobar el inicio de la nueva versión.
+El esquema 3 conserva las opciones de 1.1.0 y utiliza Personalizado si la selección no coincide con los perfiles. Al migrar desde 1.1.0 deja la nueva consulta de actividad desactivada. No se reescribe el archivo al abrir la aplicación. Tras guardar en 1.2.0, la versión anterior tratará estos ajustes como un esquema posterior. Conserva una copia de las preferencias si necesitas volver a 1.1.0.
+
+1. Selecciona **Salir** en el menú de la bandeja. Conserva la carpeta anterior hasta comprobar el inicio de la nueva versión.
 2. Verifica y extrae el ZIP completo como se indica en **Inicio rápido**. Ejecuta `portable\iniciar-monitor.vbs` de la carpeta nueva y comprueba la primera lectura. El histórico anterior se conserva en tu perfil de Windows, sin copiarlo ni convertirlo.
 3. Si usabas el inicio automático, entra en **Configuración**. Cuando se reconozca el acceso anterior, selecciona **Actualizar el acceso de inicio con Windows**, guarda y confirma las rutas. Ante un acceso no identificado o duplicado, revisa la carpeta Inicio. El monitor lo conserva sin cambios.
 4. Comprueba los avisos y la información visible. La búsqueda de nuevas versiones se activa solo si la eliges. Puedes conservar la versión anterior como respaldo hasta verificar el funcionamiento de la nueva.

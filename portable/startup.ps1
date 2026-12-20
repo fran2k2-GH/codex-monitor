@@ -12,10 +12,12 @@ function Test-MonitorInstallation([string]$Launcher) {
   if (-not [IO.File]::Exists($Launcher) -or -not [IO.File]::Exists($main)) { return $false }
   if ([IO.FileInfo]::new($main).Length -gt 1MB -or [IO.FileInfo]::new($Launcher).Length -gt 16KB) { return $false }
   $knownBat = @(
+    '5f82b37d19920bb05201bcf8146173d9fd010068c41989ee843b0fbb8a9f8c14' # 1.2.0
     'f21c9513ea2bc123d6114678eb6a09c0a27aa0d6d85ab6cdf50d550106956d74'
     'a8bbd48a8dae28d6ea6f59ce82f6f8560ce82049e95432f14c85204765488a7d'
   )
   $knownMain = @(
+    'd03e33718400f5e40b323a00c15948d2d961b1adeabfb1e0a21134a5a87d2657' # 1.1.0
     'f93d1cf51378560955f2614b7f5f8b262871d95aeb35a65385fd6eeb737a24d7'
     '2cd4363699597b71407af822b60919ccb3f3dd4a00cb2c506fe96ff6d39a15ed'
   )

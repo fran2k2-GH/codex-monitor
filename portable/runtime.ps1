@@ -33,16 +33,23 @@ function Send-JsonLine($Writer, [hashtable]$Message) {
     }
 }
 
-function Read-Response($Reader, [int]$RequestId, [int]$TimeoutSeconds=25) {
+function Read-Response($Reader, [int]$RequestId, [int]$TimeoutSeconds=25, $Cancellation=$null) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-        $task = $Reader.ReadLineAsync()
+        # Si una consulta secundaria cede el canal, el siguiente lector recoge su línea
+        # y la descarta por ID. Nunca hay dos ReadLineAsync simultáneos en stdio.
+        if ($Cancellation) { $Cancellation.ThrowIfCancellationRequested() }
+        $task = $script:pendingLine
+        if (!$task) { $task = $script:pendingLine = $Reader.ReadLineAsync() }
         $remaining = [Math]::Max(1, [int]($TimeoutSeconds*1000 - $clock.ElapsedMilliseconds))
         # Permitir que Stop() cancele al salir incluso sin respuesta del auxiliar.
         while (-not $task.Wait([Math]::Min(200,$remaining))) {
+            if ($Cancellation) { $Cancellation.ThrowIfCancellationRequested() }
             $remaining = [int]($TimeoutSeconds*1000 - $clock.ElapsedMilliseconds)
             if ($remaining -le 0) { throw 'Tiempo de espera agotado al consultar Codex.' }
         }
+        $script:pendingLine = $null
+        if ($Cancellation) { $Cancellation.ThrowIfCancellationRequested() }
         if ($null -eq $task.Result) { throw 'El proceso auxiliar de Codex se cerró.' }
         $message = $task.Result | ConvertFrom-Json -Depth 40 -NoEnumerate
         if ($message -isnot [pscustomobject]) { throw 'Respuesta de Codex no válida.' }
@@ -100,9 +107,10 @@ function Start-Server {
     $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $info.CreateNoWindow = $true
     $info.Environment['CODEX_SQLITE_HOME'] = $script:sqliteRoot
     $script:server = [Diagnostics.Process]::Start($info)
+    $script:serverEpoch++
     $script:requestId = 1
     $script:stderrTask = $script:server.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
-    Send-JsonLine $script:server.StandardInput @{method='initialize';id=1;params=@{clientInfo=@{name='codex-monitor';title='Codex Monitor';version='1.1.0'}}}
+    Send-JsonLine $script:server.StandardInput @{method='initialize';id=1;params=@{clientInfo=@{name='codex-monitor';title='Codex Monitor';version='1.2.0'}}}
     $init = Read-Response $script:server.StandardOutput 1
     if (-not (Test-RpcResult $init 'initialize')) { throw 'No se pudo iniciar Codex.' }
     if (-not (Get-ChildItem -LiteralPath $script:sqliteRoot -File -Filter '*.sqlite*')) {
@@ -151,18 +159,22 @@ function Stop-Server {
     $script:closingServer = $true
     $closed = Close-CodexProcess $script:server $script:sqliteRoot
     if (-not $closed.terminated) { throw 'Cierre del auxiliar sin confirmar.' }
-    $script:server = $script:stderrTask = $null
+    $script:pendingLine = $script:server = $script:stderrTask = $null
     if (-not $closed.cleanup) { throw 'Limpieza temporal sin confirmar.' }
     $script:sqliteRoot = $null
     $script:closingServer = $false
 }
 
+function Get-LocalScopeKey([string]$Value) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Value))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+
 function Get-AccountBadge($snapshotId, $identity) {
     if ($snapshotId -isnot [string] -or [string]::IsNullOrWhiteSpace($snapshotId)) { return }
     # El distintivo es local. Solo se añade correo enmascarado si coincide la cuenta de la lectura.
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($snapshotId))).Replace('-','') }
-    finally { $sha.Dispose() }
+    $key=Get-LocalScopeKey $snapshotId
     $name = 'Cuenta sin identificar'
     $email = $identity.account.email
     $routing = $identity.workspaceRouting.chatgptAccountId
@@ -172,6 +184,16 @@ function Get-AccountBadge($snapshotId, $identity) {
     }
     $plan = if ($matched -and $identity.account.planType -is [string]) { $identity.account.planType }
     [pscustomobject]@{ key=$key; label=$name; plan=$plan }
+}
+function Get-ActivityBinding($SnapshotId,$Identity) {
+    $id=$Identity.workspaceRouting.chatgptAccountId
+    $account=$Identity.account
+    if (!$script:server -or $SnapshotId -isnot [string] -or $id -isnot [string] -or [string]::IsNullOrWhiteSpace($id) -or
+        $id -cne $SnapshotId -or $account.email -isnot [string] -or [string]::IsNullOrWhiteSpace($account.email) -or
+        $account.planType -isnot [string] -or [string]::IsNullOrWhiteSpace($account.planType)) { return }
+    # Un espacio puede tener varios usuarios. La máscara del correo no distingue sus sesiones.
+    $scope=ConvertTo-Json -Compress -InputObject @($script:serverEpoch,$id,$account.email,$account.planType)
+    Get-LocalScopeKey $scope
 }
 function Read-MonitorLimits([bool]$Reconnect=$false) {
     try {
@@ -206,5 +228,67 @@ function Read-MonitorLimits([bool]$Reconnect=$false) {
         return [pscustomobject]@{failure='Sesión sin confirmar'}
     }
     $badge = Get-AccountBadge $id $identity
-    [pscustomobject]@{result=$response.result;badge=$badge}
+    $binding = Get-ActivityBinding $id $identity
+    [pscustomobject]@{result=$response.result;badge=$badge;binding=$binding}
+}
+
+function Test-ActivityBinding($Expected,$Cancellation) {
+    $Cancellation.ThrowIfCancellationRequested()
+    $script:requestId++
+    Send-JsonLine $script:server.StandardInput @{method='account/read';id=$script:requestId;params=@{refreshToken=$false}}
+    $account = Read-Response $script:server.StandardOutput $script:requestId 3 $Cancellation
+    if ($account.error -or !$account.result.account) { return $false }
+    $id = $account.result.workspaceRouting.chatgptAccountId
+    return (Get-ActivityBinding $id $account.result) -ceq $Expected
+}
+
+function ConvertTo-ActivityProfile($Response) {
+    $result = $Response.result
+    if ($null -ne $Response.error -or $result -isnot [pscustomobject] -or $null -ne $result.threadUsage -or
+        $result.summary -isnot [pscustomobject]) { throw 'Perfil no disponible.' }
+    $profile = [Pizarra.Perfil]::new()
+    $profile.Consulta = [datetime]::Now
+    $profile.Hoy = $profile.Consulta.Date
+    $metrics=@{lifetimeTokens='Total';peakDailyTokens='Pico';currentStreakDays='Racha';longestStreakDays='MaxRacha';longestRunningTurnSec='Turno'}
+    foreach ($field in $metrics.Keys) {
+        $key=$metrics[$field]
+        if (!$result.summary.PSObject.Properties[$field]) { $profile.Ausentes.Add($key); continue }
+        $value=$result.summary.$field
+        if ($null -eq $value) { continue }
+        if (($value -isnot [long] -and $value -isnot [int]) -or $value -lt 0) { throw 'Indicador incorrecto.' }
+        $profile.$key=$value
+    }
+    $days = $result.dailyUsageBuckets
+    if ($null -ne $days) {
+        if ($days -isnot [array] -or $days.Count -gt 10000) { throw 'Serie no admitida.' }
+        foreach ($day in $days) {
+            if ($day -isnot [pscustomobject] -or $day.startDate -isnot [string] -or
+                ($day.tokens -isnot [int] -and $day.tokens -isnot [long])) { throw 'Día sin validar.' }
+            $profile.Agregar($day.startDate,$day.tokens)
+        }
+        $profile.SerieVacia='Histórico vacío'
+    } elseif ($result.PSObject.Properties['dailyUsageBuckets']) { $profile.SerieVacia='Histórico sin datos' }
+    $profile
+}
+
+function Read-MonitorActivity($Expected, $Cancellation) {
+    if (!$Expected -or !$script:server -or $script:server.HasExited -or
+        !(Test-ActivityBinding $Expected $Cancellation)) { return 'identity' }
+    $Cancellation.ThrowIfCancellationRequested()
+    $script:requestId++
+    Send-JsonLine $script:server.StandardInput @{method='account/usage/read';id=$script:requestId}
+    $response = Read-Response $script:server.StandardOutput $script:requestId 12 $Cancellation
+    if (!(Test-ActivityBinding $Expected $Cancellation)) { return 'identity' }
+    if ($response.error) {
+        switch ($response.error.code) {
+            -32601 { return 'unsupported' }
+            403 { return 'denied' }
+            401 { return 'identity' }
+        }
+        return 'error'
+    }
+    if (!$response.PSObject.Properties['result']) { return 'invalid' }
+    if ($null -eq $response.result) { return 'empty' }
+    try { ConvertTo-ActivityProfile $response }
+    catch { return 'invalid' }
 }

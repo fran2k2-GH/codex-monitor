@@ -1,5 +1,15 @@
 # Cambios de Codex Monitor
 
+## 1.2.0
+
+- La interfaz Pizarra y azul adapta el contenido a la escala de cada monitor. Configuración avanzada reúne 13 opciones, los perfiles Esencial, Ampliado y Personalizado y una vista previa del menú y del panel.
+- Detalles ajusta su altura a las ventanas de capacidad, las reservas, el saldo, las restricciones y los reinicios disponibles. Cada plan muestra los datos que comunica Codex.
+- Estadísticas muestra los tokens acumulados, el pico diario, las rachas y la duración máxima de un turno. Las vistas diarias, semanales y mensuales indican la cobertura y distinguen los días sin registro, los ceros y los periodos abiertos o parciales.
+- Las ayudas se abren al pasar el puntero o pulsar F1. Usa las flechas para recorrerlas y Esc para cerrarlas.
+- La actividad se consulta bajo demanda con permiso explícito. La caché permanece en memoria hasta 30 minutos y se comprueba la identidad antes de reutilizarla. La disponibilidad varía según la cuenta y la versión de Codex. El histórico puede incluir ChatGPT y Codex. Los tokens no equivalen directamente a créditos ni a porcentajes de cuota.
+- Los controles C# se compilan juntos al arrancar para reducir el consumo de memoria sin añadir binarios. El lanzador BAT alternativo solicita a Windows que oculte PowerShell.
+- La actualización conserva las preferencias de 1.1.0 y el histórico de capacidad. La consulta de actividad empieza desactivada. El acceso de inicio reconocido se puede actualizar con confirmación.
+
 ## 1.1.0
 
 - La etiqueta opcional del menú muestra Business para el antiguo nombre Team. Se mantiene la comprobación estricta de la identidad y del código de plan entre la cuenta y los límites.
