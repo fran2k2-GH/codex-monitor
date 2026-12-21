@@ -227,6 +227,7 @@ function New-SettingsForm {
   $form.AutoScaleMode = 'None'
   $form.AutoScroll = $true
   $form.ShowIcon = $false
+  $form.ShowInTaskbar = $false
   $form.Font = [Drawing.Font]::new('Segoe UI',10)
   $scale = $form.Font.Height / 19.0
   $space = [Windows.Forms.Screen]::FromPoint([Windows.Forms.Cursor]::Position).WorkingArea

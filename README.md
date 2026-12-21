@@ -1,4 +1,4 @@
-# Codex Monitor · 1.2.1
+# Codex Monitor · 1.2.2
 
 Consulta desde la bandeja de Windows cuánta capacidad te queda, qué cuenta corresponde a la lectura y cuándo se reinicia cada ventana. Abre el menú con el botón derecho. Desde **Detalles** puedes revisar la última lectura y en **Estadísticas** consultar la actividad agregada de tu cuenta.
 
@@ -18,7 +18,7 @@ Las capturas usan datos ficticios. Para ver la etiqueta junto al correo, activa 
 ## Inicio rápido
 
 1. Necesitas Windows de escritorio, PowerShell 7 para Windows (`pwsh.exe` en PATH) y una sesión iniciada de ChatGPT/Codex con el entorno local de Codex instalado en `%LOCALAPPDATA%\OpenAI\Codex\bin`. Comprueba que puedas ver tu uso en ChatGPT.
-2. Descarga [Codex-Monitor-1.2.1.zip](https://github.com/fran2k2-GH/codex-monitor/releases/download/v1.2.1/Codex-Monitor-1.2.1.zip) y su [suma SHA-256](https://github.com/fran2k2-GH/codex-monitor/releases/download/v1.2.1/Codex-Monitor-1.2.1-SHA256.txt). Compara la suma con el resultado de `Get-FileHash Codex-Monitor-1.2.1.zip -Algorithm SHA256`. Si coinciden, extrae el ZIP en una carpeta nueva y estable. Conserva juntas las carpetas `portable`, `assets` y `tools` y todos los archivos C# y PowerShell.
+2. Para usar la versión 1.2.2, descarga el código de la rama `main`. Si prefieres el paquete anterior, descarga [Codex-Monitor-1.2.1.zip](https://github.com/fran2k2-GH/codex-monitor/releases/download/v1.2.1/Codex-Monitor-1.2.1.zip) y su [suma SHA-256](https://github.com/fran2k2-GH/codex-monitor/releases/download/v1.2.1/Codex-Monitor-1.2.1-SHA256.txt). Compara la suma con el resultado de `Get-FileHash Codex-Monitor-1.2.1.zip -Algorithm SHA256`. Si coinciden, extrae el ZIP en una carpeta nueva y estable. Conserva juntas las carpetas `portable`, `assets` y `tools` y todos los archivos C# y PowerShell.
 3. Abre `portable\iniciar-monitor.vbs` para arrancar sin consola con Windows Script Host. Si tu equipo no admite VBScript, usa `portable\iniciar-monitor.bat`, que puede mostrar una consola brevemente. Busca el icono de dos franjas en la bandeja, también entre los iconos ocultos. La primera consulta puede tardar varios segundos.
 4. Abre **Configuración** para ajustar el inicio con Windows, la frecuencia, el tema, la información visible y los avisos. La comprobación automática de versiones en GitHub es **voluntaria y viene desactivada**.
 

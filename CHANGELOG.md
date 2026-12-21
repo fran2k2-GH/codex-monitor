@@ -1,5 +1,9 @@
 # Cambios de Codex Monitor
 
+## 1.2.2
+
+- Detalles, Estadísticas y Configuración ya no aparecen en la barra de tareas. Puedes volver a abrir los paneles desde la bandeja del sistema.
+
 ## 1.2.1
 
 - El distintivo Pro vuelve a mostrarse cuando la cuenta y los límites de Codex identifican el plan como `prolite`.
