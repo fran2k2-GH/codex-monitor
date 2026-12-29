@@ -171,13 +171,35 @@ El monitor nunca descarga instaladores ni aplica cambios. Para actualizar, abre 
 - **Icono**. Si la lectura completa solo incluye el límite semanal, un cuadrado muestra su color. Con dos franjas, la superior corresponde a cinco horas y la inferior a una semana. El gris indica que esa ventana falta, que su reinicio está pendiente de confirmación, que hay un error o restricción, o que la lectura ha caducado. Las demás duraciones y la reserva GPT son opcionales.
 - **Al pasar el ratón** se abre un panel compacto con las ventanas disponibles, sus porcentajes restantes y la hora local. Se cierra al retirar el puntero, renovar la lectura o abrir el menú. El icono solicita a Windows una sola ayuda emergente mediante el protocolo 4. Si el protocolo o el panel no están disponibles se usa el texto nativo. Ante errores, restricciones o datos caducados también se informa del estado en texto.
 - **Barras**. Indican capacidad restante. Verde por encima del 50 %, ámbar por encima del 20 % y hasta el 50 %, rojo hasta el 20 % incluido. La fecha es local y el tiempo restante aproximado se recalcula al abrir el menú o actualizar. Una fecha vencida necesita una nueva lectura.
-- **Avisos**. Al entrar en el color correspondiente, la notificación muestra «Capacidad de 5 horas» o «Capacidad semanal» y el porcentaje restante. El indicador conserva la escala verde, ámbar y roja. En ámbar, la «C» es ámbar y la aguja apunta al centro. En rojo, la «C» es roja y la aguja apunta a la derecha. Si coinciden ambos avisos, se agrupan bajo «Capacidad restante» y el rojo tiene prioridad. El monitor solicita a Windows la cabecera «Codex Monitor». Si Windows rechaza el espacio, prueba con «CodexMonitor».
+- **[Avisos](#avisos-de-capacidad-en-windows)**. Al entrar en el color correspondiente, la notificación muestra «Capacidad de 5 horas» o «Capacidad semanal» y el porcentaje restante. El indicador conserva la escala verde, ámbar y roja. En ámbar, la «C» es ámbar y la aguja apunta al centro. En rojo, la «C» es roja y la aguja apunta a la derecha. Si coinciden ambos avisos, se agrupan bajo «Capacidad restante» y el rojo tiene prioridad. El monitor solicita a Windows la cabecera «Codex Monitor». Si Windows rechaza el espacio, prueba con «CodexMonitor».
 - **Frecuencia de los avisos**. La primera lectura, un cambio de cuenta detectado o un cambio de ventana establecen una nueva referencia. **Pausar avisos durante 1 h** silencia estos avisos hasta que transcurra la hora, los reanudes o cierres el programa. Las consultas y el histórico continúan.
 - **Reinicio automático**. Bajo cada barra verás la fecha y hora locales y el tiempo aproximado restante cuando se conocen. La renovación de una ventana es independiente de los reinicios adicionales.
 - **Créditos y reinicios adicionales**. El saldo y el recuento se muestran cuando Codex los facilita. Si falta el recuento se omite la sección. Un cero explícito indica que no quedan reinicios. Se indica si faltan fechas o si el primer vencimiento conocido procede de detalles parciales. Si vence una fecha, los datos caducan o hay una restricción, se pide confirmar la disponibilidad sin restar unidades por el reloj. Nunca se compran ni aplican reinicios.
 - **Restricciones**. El motivo se muestra si está activada la explicación y Codex señala un límite de uso o gasto, créditos agotados o un límite individual o de la organización. Si el motivo falta, se desconoce o hay señales contradictorias, se indica la incertidumbre. Desactivar la explicación mantiene el aviso esencial. No se promete una hora de desbloqueo.
 - **Sesión sin confirmar**. Un cambio de cuenta entre las respuestas o una sesión cerrada descarta los datos de pantalla de la lectura anterior. Ante un fallo de lectura también se retiran los datos de la sesión anterior. Se conserva el histórico.
 - **Ver histórico**. Abre un resumen local en texto. Se anotan la primera referencia y los cambios de porcentaje o de fecha de reinicio de las ventanas de cinco horas y semanal. Un aumento no permite distinguir un reinicio ordinario, extraordinario o un ajuste. Los cambios exclusivos de créditos no generan entradas.
+
+### Avisos de capacidad en Windows
+
+Estas capturas muestran notificaciones reales de Windows con datos simulados. El porcentaje indica la capacidad que queda en cada periodo. Puedes elegir qué avisos recibir en **Configuración → General**.
+
+**Cinco horas**
+
+<p>
+  <img src="assets/screenshots/codex-monitor-aviso-5h-50.png" width="364" alt="Aviso ámbar de cinco horas con un 50 % restante">
+  <img src="assets/screenshots/codex-monitor-aviso-5h-20.png" width="364" alt="Aviso rojo de cinco horas con un 20 % restante">
+</p>
+
+**Semana**
+
+<p>
+  <img src="assets/screenshots/codex-monitor-aviso-semana-50.png" width="364" alt="Aviso semanal ámbar con un 50 % restante">
+  <img src="assets/screenshots/codex-monitor-aviso-semana-20.png" width="364" alt="Aviso semanal rojo con un 20 % restante">
+</p>
+
+**Cuando coinciden los dos avisos**, el monitor muestra ambos porcentajes en una sola notificación. Si uno de los periodos está en rojo, el indicador también se muestra en rojo.
+
+![Aviso combinado con un 50 % restante en cinco horas y un 20 % en la semana](assets/screenshots/codex-monitor-aviso-combinado.png)
 
 ## Qué significan los límites
 
