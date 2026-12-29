@@ -110,8 +110,9 @@ function Start-Server {
     $script:serverEpoch++
     $script:requestId = 1
     $script:stderrTask = $script:server.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
-    Send-JsonLine $script:server.StandardInput @{method='initialize';id=1;params=@{clientInfo=@{name='codex-monitor';title='Codex Monitor';version='1.2.2'}}}
-    $init = Read-Response $script:server.StandardOutput 1
+    Send-JsonLine $script:server.StandardInput @{method='initialize';id=1;params=@{clientInfo=@{name='codex-monitor';title='Codex Monitor';version='1.3.0'}}}
+    # El arranque en frío puede ocupar buena parte del primer intervalo de un minuto.
+    $init = Read-Response $script:server.StandardOutput 1 -TimeoutSeconds 45
     if (-not (Test-RpcResult $init 'initialize')) { throw 'No se pudo iniciar Codex.' }
     if (-not (Get-ChildItem -LiteralPath $script:sqliteRoot -File -Filter '*.sqlite*')) {
         throw 'No se pudo verificar el aislamiento de SQLite.'
@@ -202,6 +203,11 @@ function Read-MonitorLimits([bool]$Reconnect=$false) {
         $script:requestId++
         Send-JsonLine $script:server.StandardInput @{method='account/rateLimits/read';id=$script:requestId}
         $response = Read-Response $script:server.StandardOutput $script:requestId
+        # -32600 también cubre otras solicitudes no válidas. No mostrar el texto del servidor.
+        if ($response.error.code -eq 401 -or ($response.error.code -eq -32600 -and
+            $response.error.message -ceq 'codex account authentication required to read rate limits')) {
+            throw 'Abre Codex y revisa la sesión'
+        }
         if ($null -ne $response.error -or $response.result -isnot [pscustomobject] -or
             ($response.result.rateLimits -isnot [pscustomobject] -and $response.result.rateLimitsByLimitId -isnot [pscustomobject])) { throw 'No se pudieron leer los límites.' }
     } catch {

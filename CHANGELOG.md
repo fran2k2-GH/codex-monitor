@@ -1,5 +1,29 @@
 # Cambios de Codex Monitor
 
+## 1.3.0
+
+### Actividad local e historial
+
+- **Actividad local** permite comparar el agente principal y sus subagentes. La tabla muestra el modelo, el estado, la duración aproximada del último intento, los errores y las cancelaciones. Se actualiza automáticamente y conserva la selección del agente.
+- La tabla separa los tokens de entrada sin caché, los de entrada en caché y los de salida. La columna opcional **Créditos estimados** usa la tarifa de cada petición y recuerda si quieres verla. La suscripción puede cubrir el consumo. La estimación no indica cuánto se ha cobrado.
+- La cabecera indica cuándo empezó el recuento y cuánto tiempo ha pasado, incluidas las pausas. Al borrar la tabla, el reloj espera a la siguiente petición.
+- **Historial de actividad** permite consultar resúmenes diarios por periodo, sesión, agente y modelo sin guardar conversaciones. Se puede borrar el historial sin afectar a la tabla en directo ni al histórico de cuota. La ventana reserva espacio para la barra vertical de modo que la columna **Canceladas** siga visible cuando hay suficientes filas y espacio en pantalla.
+- La cobertura distingue los cierres observados, los totales disponibles, los desgloses, las tarifas conocidas y los intentos estimables. Un asterisco señala las sumas parciales. Los registros antiguos sin recuento de cierres conservan la indicación de cobertura desconocida.
+- El receptor conserva por separado los inicios pendientes y los cierres recientes para evitar duplicados. El historial mantiene la precisión decimal y aísla los fallos de escritura por periodo.
+
+### Privacidad y conexión
+
+- La actividad local y el guardado del historial son opcionales y vienen desactivados. La integración usa un receptor MCP local y requiere confirmar los cambios en la configuración de Codex. La cuota y la actividad de la cuenta se consultan por separado.
+- El monitor avisa si el bloque de integración desaparece o cambia. Al retirarlo protege las secciones y los cambios de terceros. La ayuda explica cómo revisar los dos hooks en otro equipo.
+- El inicio del auxiliar admite hasta 45 segundos de espera. Se distinguen la falta de sesión, el fallo de inicio y el cierre inesperado del auxiliar.
+
+### Bandeja, avisos e inicio con Windows
+
+- Si solo hay límite semanal, la bandeja muestra un cuadrado. Los avisos semanales del 50 % y del 20 % vienen activados para un cuadrado y desactivados para dos franjas. Cada aviso se puede ajustar por separado.
+- Los avisos de capacidad indican el periodo y el porcentaje restante. En la ventana de cinco horas se puede activar el aviso del 50 % y se mantiene activo por defecto el del 20 %. El indicador tricolor da prioridad al rojo si coinciden dos niveles.
+- Se corrige el aviso «Error de lectura» que Windows podía conservar en el icono tras recuperarse la lectura. También se corrige la apertura de las dos vistas de actividad local en alto contraste.
+- Al cambiar de carpeta se reconoce el acceso de inicio de las versiones 1.2.1 y 1.2.2. El monitor pide confirmación antes de sustituirlo.
+
 ## 1.2.2
 
 - Detalles, Estadísticas y Configuración ya no aparecen en la barra de tareas. Puedes volver a abrir los paneles desde la bandeja del sistema.

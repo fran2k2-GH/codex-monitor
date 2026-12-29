@@ -6,16 +6,17 @@ function Get-SettingsPath {
 $script:compactFields=@('showFiveHour','showWeekly','showTime','tipTime','showAutomatic')
 $script:expandedFields=@('showPlan','showOther','showReserve','showCredits','showResets','detailResets','showReasons','showActivity')
 $script:displayFields=$script:compactFields+$script:expandedFields
-$script:dialogFields=$script:displayFields+@('showAccount','fiveHourRed','weeklyYellow','weeklyRed','autoUpdates','visualTip','allowActivity')
+$script:dialogFields=$script:displayFields+@('showAccount','fiveHourYellow','fiveHourRed','weeklyYellow','weeklyRed','weeklyYellowWithFiveHour','weeklyRedWithFiveHour','autoUpdates','visualTip','allowActivity','localActivity','localHistory')
 
 function New-Preferences {
   [ordered]@{
     schemaVersion=3; intervalMinutes=1; theme='system'; showAccount=$true
     showPlan=$false; showResets=$false; showReasons=$false
     showFiveHour=$true; showWeekly=$true; showTime=$true; showAutomatic=$true
-    showOther=$false; showReserve=$false; showCredits=$false
-    profile='essential'; showActivity=$false; allowActivity=$false; tipTime=$true; detailResets=$false
-    fiveHourRed=$true; weeklyYellow=$true; weeklyRed=$true; autoUpdates=$false; visualTip=$true
+    showOther=$false; showReserve=$false; showCredits=$false; showLocalEstimate=$false
+    profile='essential'; showActivity=$false; allowActivity=$false; localActivity=$false; localHistory=$false; tipTime=$true; detailResets=$false
+    fiveHourYellow=$false; fiveHourRed=$true; weeklyYellow=$true; weeklyRed=$true; autoUpdates=$false; visualTip=$true
+    weeklyYellowWithFiveHour=$false; weeklyRedWithFiveHour=$false
   }
 }
 
@@ -43,15 +44,16 @@ function Read-Preferences {
     }
     # En 1.1.0 y en la primera candidata estos elementos eran visibles sin una clave propia.
     foreach ($key in $script:expandedFields) { if ($key -ne 'showPlan') { $values[$key]=$true } }
-    foreach ($key in 'showAccount','showPlan','showResets','showReasons','fiveHourRed','weeklyYellow','weeklyRed','visualTip') {
+    foreach ($key in 'showAccount','showPlan','showResets','showReasons','fiveHourYellow','fiveHourRed','weeklyYellow','weeklyRed','weeklyYellowWithFiveHour','weeklyRedWithFiveHour','visualTip') {
       if ($data.$key -is [bool]) { $values[$key] = $data.$key }
     }
     $values.detailResets=$values.showResets
     if ($data.schemaVersion -eq 3) {
-      foreach ($key in ($script:displayFields+@('allowActivity'))) {
+      foreach ($key in ($script:displayFields+@('allowActivity','localActivity','localHistory','showLocalEstimate'))) {
         if ($data.$key -is [bool]) { $values[$key]=$data.$key }
       }
     }
+    if (!$values.localActivity) { $values.localHistory=$false }
     $values.profile='custom'
     if ($data.schemaVersion -ne 3 -or $data.profile -cne 'custom') {
       $on=@($script:displayFields | Where-Object { $values[$_] })
@@ -186,6 +188,7 @@ function Set-DialogValues($Form,$Values,$StartupEnabled) {
   $ui.theme.SelectedIndex = [array]::IndexOf(@('system','light','dark'),$Values.theme)
   foreach ($key in $script:dialogFields) { $ui[$key].Checked = $Values[$key] }
   $ui.startup.Checked = $StartupEnabled
+  $ui.showLocalEstimate=$Values.showLocalEstimate
   Set-DisplayProfile $Form $Values.profile
 }
 
@@ -193,9 +196,14 @@ function Save-DialogValues($Form) {
   $ui = $Form.Tag
   $values = New-Preferences
   $values.profile=$ui.profile
+  $values.showLocalEstimate=$ui.showLocalEstimate
   $values.intervalMinutes = @(1,2,5)[$ui.interval.SelectedIndex]
   $values.theme = @('system','light','dark')[$ui.theme.SelectedIndex]
   foreach ($key in $script:dialogFields) { $values[$key] = $ui[$key].Checked }
+  if (!$values.localActivity) { $values.localHistory=$false }
+  $changeHistory=$values.localHistory -ne $script:preferences.localHistory
+  $changeLocal=$values.localActivity -ne $script:preferences.localActivity
+  if ($changeLocal -and !(Confirm-LocalActivity $Form $values.localActivity)) { return $false }
   $changeStartup = $ui.startup.Enabled -and $ui.startup.Checked -ne $ui.startState.Valid
   if ($changeStartup) {
     $now = Get-AutostartState
@@ -203,12 +211,26 @@ function Save-DialogValues($Form) {
     if ((Set-Autostart $ui.startup.Checked) -ne $ui.startup.Checked) { return $false }
     $ui.startState = Get-AutostartState
   }
-  try { Save-Preferences $values }
+  try {
+    if ($changeLocal) { Save-LocalActivity $values }
+    else { Save-Preferences $values }
+  }
   catch {
     if ($changeStartup) { throw 'Se cambió el inicio con Windows, pero no se pudieron guardar las demás preferencias.' }
+    if ($changeLocal) { throw }
     throw 'No se pudieron guardar las preferencias. Comprueba los permisos y el espacio disponible.'
   }
   $script:preferences = $values
+  if ($changeHistory -and $script:localReceiver) {
+    $directory=if ($values.localHistory) { Get-LocalHistoryDirectory } else { $null }
+    if (!$script:localReceiver.ConfigurarHistorial($directory)) {
+      $null=[Windows.Forms.MessageBox]::Show($Form,'No se pudo guardar todo el historial de actividad.','Actividad local','OK','Warning')
+    }
+  }
+  if ($script:localForm) { $script:localForm.Tag.estimate.Checked=$values.showLocalEstimate }
+  if ($changeLocal -and $script:localWarning) {
+    $null=[Windows.Forms.MessageBox]::Show($Form,$script:localWarning,'Actividad local','OK','Warning')
+  }
   if ($script:releaseTimer) { Sync-ReleaseSchedule }
   Set-UpdateInterval
   Set-MenuTheme
@@ -332,23 +354,54 @@ function New-SettingsForm {
   $ui.visualTip.AccessibleDescription = 'Desmarca para usar el texto de Windows. En alto contraste siempre se usa el texto.'
 
   $infoY = if ($wide) { 112 } else { 342 }
-  Add-SettingControl $form Panel information '' $secondX $infoY 464 218
+  Add-SettingControl $form Panel information '' $secondX $infoY 464 408
   $panel = $ui.information
   Add-SettingControl $panel Label infoTitle 'Privacidad y consultas' 16 8 420 28
   Add-SettingControl $panel CheckBox showAccount 'Mostrar el &correo enmascarado' 18 43 438 30
   Add-SettingControl $panel CheckBox allowActivity 'Permitir la consulta de actividad bajo demanda' 18 83 438 30
-  Add-SettingControl $panel Label help 'Solo al abrir Estadísticas o pulsar Actualizar. Se consulta el resumen de cuenta y el histórico diario, sin conversaciones. Los datos se conservan hasta 30 minutos en memoria.' 20 119 422 89
+  Add-SettingControl $panel Label help 'Solo al abrir Estadísticas o pulsar Actualizar. Se consulta el resumen de cuenta y el histórico diario, sin conversaciones. Los datos se conservan hasta 30 minutos en memoria.' 20 115 422 84
   $ui.help.ForeColor=$colors.detail
   $ui.help.Font=$ui.smallFont
-  $alertsY = $infoY + 230
+  Add-SettingControl $panel CheckBox localActivity 'Monitorizar la actividad local de Codex' 18 204 438 30
+  Add-SettingControl $panel Label localHelp 'Modelo y tokens parciales por agente, sin mensajes. Añade un servidor MCP local y dos hooks que debes revisar en Codex. La cuota se consulta por separado.' 20 236 422 72
+  $ui.localHelp.Font=$ui.smallFont
+  $ui.localHelp.ForeColor=$colors.detail
+  $ui.localActivity.AccessibleDescription=$ui.localHelp.Text
+  Add-SettingControl $panel CheckBox localHistory 'Guardar el historial de actividad local' 18 306 438 30
+  Add-SettingControl $panel Label historyHelp 'Desde ahora, guarda horas, modelos, tokens, créditos estimados y errores por agente en este equipo. Sin conversaciones. Se conserva hasta que lo borres.' 20 338 422 66
+  $ui.historyHelp.Font=$ui.smallFont
+  $ui.historyHelp.ForeColor=$colors.detail
+  $ui.localHistory.AccessibleDescription=$ui.historyHelp.Text
+  $ui.localHistory.Enabled=$false
+  $ui.localActivity.Add_CheckedChanged({
+    $controls=$this.FindForm().Tag
+    $controls.localHistory.Enabled=$this.Checked
+    if (!$this.Checked) { $controls.localHistory.Checked=$false }
+  })
+  $alertsY = if ($wide) { 342 } else { $infoY + 420 }
   Add-SettingControl $form Panel alerts '' 20 $alertsY 464 196
   $panel = $ui.alerts
   Add-SettingControl $panel Label alertsTitle 'Avisos de capacidad restante' 16 8 420 28
   foreach ($title in $ui.generalTitle,$ui.infoTitle,$ui.alertsTitle) { $title.Font=$ui.boldFont; $title.ForeColor=$colors.heading }
-  Add-SettingControl $panel CheckBox fiveHourRed '&5 horas al llegar al 20 % o menos' 18 45 430 30
-  Add-SettingControl $panel CheckBox weeklyYellow 'Semana en ámbar (&más del 20 % y hasta el 50 %)' 18 89 442 30
-  Add-SettingControl $panel CheckBox weeklyRed 'Semana en &rojo (20 % o menos)' 18 133 438 30
-  $releaseY = if ($wide) { $alertsY } else { $alertsY + 208 }
+  Add-SettingControl $panel Label fiveHourTitle '5 horas' 18 38 140 30
+  Add-SettingControl $panel CheckBox fiveHourYellow 'Ámbar (&50 %)' 166 38 144 30
+  Add-SettingControl $panel CheckBox fiveHourRed 'Rojo (&20 %)' 316 38 132 30
+  $ui.fiveHourYellow.AccessibleName='5 horas, ámbar al 50 %'
+  $ui.fiveHourRed.AccessibleName='5 horas, rojo al 20 %'
+  Add-SettingControl $panel Label weeklyTitle 'Avisos semanales según el icono' 16 75 420 26
+  $ui.weeklyTitle.Font=$ui.boldFont
+  $ui.weeklyTitle.ForeColor=$colors.heading
+  Add-SettingControl $panel Label weeklyOnly 'Un cuadrado' 18 107 140 30
+  Add-SettingControl $panel CheckBox weeklyYellow 'Á&mbar (50 %)' 166 107 144 30
+  Add-SettingControl $panel CheckBox weeklyRed '&Rojo (20 %)' 316 107 132 30
+  Add-SettingControl $panel Label bothLimits 'Dos franjas' 18 149 140 30
+  Add-SettingControl $panel CheckBox weeklyYellowWithFiveHour 'Ámbar (50 %)' 166 149 144 30
+  Add-SettingControl $panel CheckBox weeklyRedWithFiveHour 'Rojo (20 %)' 316 149 132 30
+  $ui.weeklyYellow.AccessibleName='Semana con un cuadrado, ámbar al 50 %'
+  $ui.weeklyRed.AccessibleName='Semana con un cuadrado, rojo al 20 %'
+  $ui.weeklyYellowWithFiveHour.AccessibleName='Semana con dos franjas, ámbar al 50 %'
+  $ui.weeklyRedWithFiveHour.AccessibleName='Semana con dos franjas, rojo al 20 %'
+  $releaseY = if ($wide) { $infoY + 420 } else { $alertsY + 208 }
   Add-SettingControl $form Panel releases '' $secondX $releaseY 464 196
   $panel = $ui.releases
   Add-SettingControl $panel Label releaseTitle 'Actualizaciones' 16 8 190 28

@@ -36,6 +36,8 @@ $script:state = [ordered]@{
 . (Join-Path $PSScriptRoot 'settings.ps1')
 . (Join-Path $PSScriptRoot 'updates.ps1')
 . (Join-Path $PSScriptRoot 'actividad.ps1')
+. (Join-Path $PSScriptRoot 'local.ps1')
+. (Join-Path $PSScriptRoot 'historial-local.ps1')
 
 function To-LocalTime($unix) {
   if (($unix -isnot [long] -and $unix -isnot [int]) -or $unix -le 0 -or $unix -gt 253402300799) { return }
@@ -199,12 +201,25 @@ function Get-ColorName($limit) {
   $remaining=Get-Remaining $limit; if($null -eq $remaining){return 'gray'}
   if($remaining -gt 50){return 'green'}; if($remaining -gt 20){return 'yellow'}; 'red'
 }
+function Test-WeeklyOnlyIcon {
+  $s = $script:state
+  $s.weekly -and !$s.fiveHour -and !$s.partial
+}
 function Test-AlertTransition($kind, $previous, $current) {
   if($null -eq $previous -or $current -notin @('green','yellow','red')){return $false}
   if ($kind -eq 'weekly') {
-    if ($current -eq 'yellow') { return $script:preferences.weeklyYellow -and $previous -eq 'green' }
-    return $script:preferences.weeklyRed -and $current -eq 'red' -and $previous -in 'green','yellow'
+    $single = Test-WeeklyOnlyIcon
+    if ($current -eq 'yellow' -and $previous -eq 'green') {
+      if ($single) { return $script:preferences.weeklyYellow }
+      return $script:preferences.weeklyYellowWithFiveHour
+    }
+    if ($current -eq 'red' -and $previous -in 'green','yellow') {
+      if ($single) { return $script:preferences.weeklyRed }
+      return $script:preferences.weeklyRedWithFiveHour
+    }
+    return $false
   }
+  if ($current -eq 'yellow' -and $previous -eq 'green') { return $script:preferences.fiveHourYellow }
   return $script:preferences.fiveHourRed -and $previous -in 'green','yellow' -and $current -eq 'red'
 }
 function Get-HistoryLimitRecord($current, $previous) {
@@ -337,9 +352,9 @@ function Update-RateLimitAlerts([bool]$ResetBaseline, [string]$UpdateSource='aut
     if ($current.used -eq $last.used) { continue }
     $changed += $kind
     if ($value -gt $before) { $increased = $true; continue }
-    if (Test-AlertTransition $kind (Get-ColorName $last) (Get-ColorName $current)) {
-      $title = Get-HistoryLimitLabel $kind
-      $alerts += [pscustomobject]@{kind=$kind;text=("$title · $value % restante")}
+    $level = Get-ColorName $current
+    if (Test-AlertTransition $kind (Get-ColorName $last) $level) {
+      $alerts += [pscustomobject]@{kind=$kind;level=$level;text="$value % restante"}
     }
   }
   $eventType = if ($cycle) {'window_change'} elseif ($increased) {'reset_or_increase'}
@@ -351,6 +366,16 @@ function Update-RateLimitAlerts([bool]$ResetBaseline, [string]$UpdateSource='aut
   }
   [pscustomobject]@{alerts=$alerts;historyEvent=$historyEvent}
 }
+function Get-CapacityNotice($Alerts) {
+  if ($Alerts.Count -eq 1) {
+    $title = if ($Alerts[0].kind -eq 'weekly') { 'Capacidad semanal' } else { 'Capacidad de 5 horas' }
+    $body = $Alerts[0].text
+  } else {
+    $title = 'Capacidad restante'
+    $body = ($Alerts | ForEach-Object { "$(Get-HistoryLimitLabel $_.kind) · $($_.text)" }) -join "`n"
+  }
+  [pscustomobject]@{title=$title;body=$body;critical=($Alerts.level -contains 'red')}
+}
 function Is-Stale {
   $time = $script:state.lastSuccessfulRateLimitsUpdate
   if ($null -eq $time) { return $true }
@@ -361,14 +386,19 @@ function Is-Stale {
 function New-StatusIcon($top,$bottom) {
   $colors=@{green=[Drawing.Color]::FromArgb(46,160,67);yellow=[Drawing.Color]::FromArgb(220,170,0);red=[Drawing.Color]::FromArgb(210,55,45);gray=[Drawing.Color]::FromArgb(125,125,125)}
   $bmp=[Drawing.Bitmap]::new(16,16); $g=[Drawing.Graphics]::FromImage($bmp); $g.Clear([Drawing.Color]::Transparent)
-  $upper = [Drawing.SolidBrush]::new($colors[$top])
   $lower = [Drawing.SolidBrush]::new($colors[$bottom])
-  $g.FillRectangle($upper,1,1,14,6)
-  $g.FillRectangle($lower,1,9,14,6)
-  $upper.Dispose()
+  $pen=[Drawing.Pen]::new([Drawing.Color]::FromArgb(60,60,60))
+  if ($null -eq $top) {
+    $g.FillRectangle($lower,1,1,14,14)
+  } else {
+    $upper = [Drawing.SolidBrush]::new($colors[$top])
+    $g.FillRectangle($upper,1,1,14,6)
+    $g.FillRectangle($lower,1,9,14,6)
+    $upper.Dispose()
+    $g.DrawLine($pen,1,8,14,8)
+  }
   $lower.Dispose()
-
-  $pen=[Drawing.Pen]::new([Drawing.Color]::FromArgb(60,60,60)); $g.DrawRectangle($pen,1,1,13,13); $g.DrawLine($pen,1,8,14,8); $pen.Dispose(); $g.Dispose()
+  $g.DrawRectangle($pen,1,1,13,13); $pen.Dispose(); $g.Dispose()
   $h=$bmp.GetHicon(); $temp=[Drawing.Icon]::FromHandle($h); $icon=[Drawing.Icon]$temp.Clone(); $temp.Dispose(); [CodexMonitorNative]::DestroyIcon($h)|Out-Null; $bmp.Dispose(); return $icon
 }
 function Get-Icon($top,$bottom) { $key="$top/$bottom"; if(-not $script:icons.ContainsKey($key)){$script:icons[$key]=New-StatusIcon $top $bottom}; $script:icons[$key] }
@@ -613,7 +643,9 @@ function Refresh-Ui {
   $s = $script:state
   $stale = Is-Stale
   $script:dim = $stale -or $s.rateLimitsError -or $s.restricted
-  $top = if ($script:dim) {'gray'} else {Get-ColorName $s.fiveHour}
+  # Solo la ventana semanal confirmada ocupa todo el cuadrado, con independencia del plan.
+  $top = if (Test-WeeklyOnlyIcon) { $null }
+         elseif ($script:dim) {'gray'} else {Get-ColorName $s.fiveHour}
   $bottom = if ($script:dim) {'gray'} else {Get-ColorName $s.weekly}
   $script:notify.Icon = Get-Icon $top $bottom
   $when = if ($s.lastSuccessfulRateLimitsUpdate) { $s.lastSuccessfulRateLimitsUpdate.ToLocalTime().ToString('HH:mm') }
@@ -667,10 +699,18 @@ function Refresh-Ui {
     Add-MenuSeparator
     $null = Add-Action '&Detalles…' { Show-Details }
     if ($script:preferences.showActivity) { $null = Add-Action '&Estadísticas…' { Show-Activity } }
+    if ($script:preferences.localActivity) {
+      $name=if ($script:localReceiver) { 'Actividad &local…' } else { 'Actividad &local detenida…' }
+      $null = Add-Action $name { Show-LocalActivity }
+    }
     $refresh = Add-Action '&Actualizar ahora' { Invoke-Update 'manual' }
     $refresh.Enabled = -not $script:updating
     $history = Add-Action 'Ver &histórico' { Open-UsageHistory }
     $history.Enabled = Test-UsageHistoryExists (Get-UsageHistoryPath)
+    if ($script:preferences.localHistory -or [IO.Directory]::Exists((Get-LocalHistoryDirectory))) {
+      if ($script:localReceiver.Archivo.Error) { $null = Add-MenuLabel 'Historial de actividad incompleto' $script:menuDetailFont '#B32C3E' }
+      $null = Add-Action 'Historial de actividad…' { Show-LocalHistory }
+    }
     $pause = if (Test-AlertsPaused) { 'Reanudar avisos · pausa hasta ' + $script:pausedUntil.ToLocalTime().ToString('HH:mm') }
              else { '&Pausar avisos durante 1 h' }
     $null = Add-Action $pause { Toggle-Alerts }
@@ -706,9 +746,16 @@ function Invoke-Update([ValidateSet('automatic','manual')][string]$UpdateSource=
   $null = $script:worker.AddScript({
     try { Read-MonitorLimits $args[0] }
     catch {
-      $reason = $_.Exception.GetBaseException().Message
-      if ($reason -notin 'No se encontró Codex Desktop.','No se pudo verificar el aislamiento de SQLite.','Cierre del auxiliar sin confirmar.','Limpieza temporal sin confirmar.') {
-        $reason = 'Error de lectura'
+      $reason = switch -CaseSensitive ($_.Exception.GetBaseException().Message) {
+        'No se encontró Codex Desktop.' { 'Codex no detectado' }
+        'No se pudo verificar el aislamiento de SQLite.' { 'SQLite sin verificar' }
+        'Cierre del auxiliar sin confirmar.' { $_ }
+        'Limpieza temporal sin confirmar.' { $_ }
+        'Abre Codex y revisa la sesión' { $_ }
+        'No se pudo iniciar Codex.' { 'No se pudo iniciar el auxiliar de Codex' }
+        'El proceso auxiliar de Codex se cerró.' { $_ }
+        'Tiempo de espera agotado al consultar Codex.' { $_ }
+        default { 'Error de lectura' }
       }
       [pscustomobject]@{ failure=$reason }
     }
@@ -722,10 +769,14 @@ function Complete-Update {
   if (-not $script:pending.IsCompleted) { return }
   $script:poll.Stop()
   $alerts = @()
+  $failure = 'Error de lectura'
   try {
     $reply = $script:worker.EndInvoke($script:pending)
-    if ($script:worker.HadErrors -or $reply.Count -ne 1) { throw 'Lectura incompleta.' }
-    if ($reply[0].failure) { throw $reply[0].failure }
+    if ($reply.Count -ne 1) { throw 'Lectura incompleta.' }
+    # HadErrors también se activa con excepciones ya capturadas por el lector.
+    # Conservar el aviso filtrado antes de descartar cualquier resultado con errores.
+    if ($reply[0].failure) { $failure = $reply[0].failure; throw $failure }
+    if ($script:worker.HadErrors) { throw 'Lectura incompleta.' }
     Set-RateLimits $reply[0]
     $processed = Update-RateLimitAlerts (Is-Stale) $script:source
     $alerts = $processed.alerts
@@ -736,12 +787,7 @@ function Complete-Update {
     # Una desconexión también puede ser un cierre de sesión. El histórico no se toca.
     Set-RateLimits @{result=@{}}
     $script:state.lastSuccessfulRateLimitsUpdate = $null
-    $script:state.rateLimitsError = 'Error de lectura'
-    $reason = $_.Exception.GetBaseException().Message
-    if ($reason -eq 'Sesión sin confirmar') { $script:state.rateLimitsError = $reason }
-    if ($reason -in 'No se encontró Codex Desktop.','No se pudo verificar el aislamiento de SQLite.','Cierre del auxiliar sin confirmar.','Limpieza temporal sin confirmar.') {
-      $script:state.rateLimitsError = if ($reason -like '*SQLite*') { 'SQLite sin verificar' } elseif ($reason -like '*Desktop*') { 'Codex no detectado' } else { $reason }
-    }
+    $script:state.rateLimitsError = $failure
   } finally { $script:pending = $null; $script:updating = $false }
   Refresh-Ui
   if ($script:source -eq 'manual' -and $script:activityForm -and (Test-ActivityAllowed)) {
@@ -749,10 +795,12 @@ function Complete-Update {
   }
   Start-QueuedActivity
   if ($script:source -eq 'manual' -and $script:state.rateLimitsError) {
-    $null = $script:notify.TryShowBalloonTip(3000,'Codex Monitor','Revisa la sesión de Codex y vuelve a intentarlo.',[Windows.Forms.ToolTipIcon]::Warning)
+    $reason = $script:state.rateLimitsError
+    if ($reason -eq 'Error de lectura') { $reason = 'Comprueba la conexión y la sesión de Codex y vuelve a intentarlo.' }
+    $null = $script:notify.TryShowBalloonTip(3000,'Error de lectura',$reason,[Windows.Forms.ToolTipIcon]::Warning)
   } elseif ($alerts.Count -and -not (Test-AlertsPaused)) {
-    $caption = 'Codex Monitor'
-    $null = $script:notify.TryShowBalloonTip(3000,$caption,($alerts.text -join ' · '),[Windows.Forms.ToolTipIcon]::Info)
+    $notice = Get-CapacityNotice $alerts
+    $null = $script:notify.TryShowCapacityAlert($notice.title,$notice.body,$notice.critical)
   }
 }
 function Test-AlertsPaused { $script:pausedUntil -gt [DateTimeOffset]::UtcNow }
@@ -763,8 +811,9 @@ function Toggle-Alerts {
 function Close-Monitor {
   if ($script:closing) { return }
   $script:closing = $true
+  Stop-LocalActivity
   Clear-Activity
-  foreach ($form in $script:detailsForm,$script:activityForm,$script:settingsForm) {
+  foreach ($form in $script:detailsForm,$script:activityForm,$script:settingsForm,$script:historyForm) {
     if ($form -and !$form.IsDisposed) { $form.Close() }
   }
   if ($script:cacheTimer) { $script:cacheTimer.Dispose() }
@@ -807,6 +856,7 @@ function New-MonitorWorker {
 
 function Initialize-MonitorUi {
   $script:preferences = Read-Preferences
+  Start-LocalActivity
   $script:menuTitleFont=[Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Bold)
   $script:menuHeaderFont=[Drawing.Font]::new('Segoe UI',10,[Drawing.FontStyle]::Bold)
   $script:menuDetailFont=[Drawing.Font]::new('Segoe UI',9)
@@ -865,6 +915,7 @@ function Initialize-MonitorUi {
 
 if ($MyInvocation.InvocationName -eq '.') { return }
 $created=$false; $script:mutex=[Threading.Mutex]::new($true,'Local\CodexMonitor',[ref]$created); if(-not $created){try{[Windows.Forms.MessageBox]::Show('Codex Monitor ya está en ejecución.','Codex Monitor',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Information)|Out-Null}catch{};try{$script:mutex.Dispose()}catch{};exit 0}
+[MonitorTray]::SetNotificationIdentity()
 Initialize-MonitorUi
 Initialize-UsageTip
 $script:notify.Visible=$true

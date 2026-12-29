@@ -1,4 +1,4 @@
-$script:monitorVersion = '1.2.2'
+$script:monitorVersion = '1.3.0'
 $script:releaseApi = 'https://api.github.com/repos/fran2k2-GH/codex-monitor/releases/latest'
 $script:releasePage = 'https://github.com/fran2k2-GH/codex-monitor/releases'
 
@@ -154,7 +154,7 @@ function Update-ReleaseDisplay($Form=$script:settingsForm) {
 }
 
 function Show-ReleaseNotice($Version) {
-  if (!$script:notify.TryShowBalloonTip(5000,'Actualización de Codex Monitor',
+  if (!$script:notify.TryShowBalloonTip(5000,'Actualización disponible',
     "Instalada $script:monitorVersion · Disponible $Version. Consulta la publicación en Configuración.",[Windows.Forms.ToolTipIcon]::Info)) {
     throw 'Windows no aceptó el aviso de actualización.'
   }
