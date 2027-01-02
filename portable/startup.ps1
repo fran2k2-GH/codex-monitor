@@ -17,6 +17,7 @@ function Test-MonitorInstallation([string]$Launcher) {
     'a8bbd48a8dae28d6ea6f59ce82f6f8560ce82049e95432f14c85204765488a7d'
   )
   $knownMain = @(
+    '2ebe1e57692c1c801d66cfa39eb70dfbe1a88f49ed097b281ee6bb6672f15aa3' # 1.3.0 pública
     '11e35f777122266519457197ce7e48a277def95608a4a03662e3e06e4434cb88' # 1.2.1 y 1.2.2
     'ad37ae4bd3fca358485c7a69296c89aa4644f7eeeffb7f9e48716815baeb19e0' # 1.2.0
     'd03e33718400f5e40b323a00c15948d2d961b1adeabfb1e0a21134a5a87d2657' # 1.1.0

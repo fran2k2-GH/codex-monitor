@@ -1,4 +1,4 @@
-# Presentación de la última lectura validada. Detalles y la vista previa nunca solicitan datos.
+# Estado de la cuota y la vista previa usan la última lectura validada, sin consultas adicionales.
 function Get-ViewTheme { if ($script:preferences.theme -eq 'dark') { 2 } elseif ($script:preferences.theme -eq 'light') { 1 } else { 0 } }
 
 function Get-CreditLabel($credits) {
@@ -51,7 +51,8 @@ function Get-CapacityView($Options=$script:preferences) {
   $m.Motivo=$s.reason
   $m.Parcial=$s.partial
   $m.Estado=if ($s.restricted) { 'Uso restringido' } elseif (!$s.hasLimits -and !$s.gptReserve -and !$s.additional.Count) { 'Sin límites disponibles' }
-    elseif ($s.partial) { 'Lectura parcial' } elseif ($Options.showTime) { "Actualizado · $($m.Hora)" } else { 'Actualizado' }
+    elseif ($s.partial) { 'Lectura parcial' } elseif (Test-PendingRenewal) { 'Reinicio por confirmar' }
+    elseif ($Options.showTime) { "Actualizado · $($m.Hora)" } else { 'Actualizado' }
   foreach ($row in Get-VisibleLimits $Options -All) {
     $limit=$row.item
     $v=[Pizarra.Ventana]::new()
@@ -67,7 +68,7 @@ function Get-CapacityView($Options=$script:preferences) {
   if ($r) {
     $first=$r.credits | Sort-Object expiresAt | Select-Object -First 1
     $date=if ($first) { To-LocalTime $first.expiresAt }
-    if ($m.Restringida -or $r.expired -or ($date -and $date -le [DateTimeOffset]::Now)) {
+    if ($m.Restringida -or $r.expired -or $r.invalidDates -or ($date -and $date -le [DateTimeOffset]::Now)) {
       $m.Reinicios='Disponibilidad por confirmar'
       $m.Caducidad="Último recuento · $($r.availableCount)"
     } else {
@@ -133,9 +134,9 @@ function Sync-Activity {
   if (!(Test-ActivityAllowed)) {
     Clear-Activity
     if (!$script:preferences.allowActivity) {
-      Set-ActivityMessage 'Consulta desactivada' 'Activa la consulta bajo demanda en Configuración → General. Solo se solicita actividad de la cuenta.'
+      Set-ActivityMessage 'Consulta desactivada' 'En Configuración → General, activa «Permitir consultar las estadísticas de la cuenta». Esta consulta es independiente de la actividad local.'
     } else {
-      Set-ActivityMessage 'Sesión sin confirmar' 'Actualiza los límites desde el menú antes de consultar la actividad.'
+      Set-ActivityMessage 'Sesión sin confirmar' 'Usa «Actualizar cuota ahora» en el menú antes de consultar las estadísticas de la cuenta.'
     }
   } elseif (!$script:activityCache -and $f -and !$f.PuedeLeer -and !$script:activityPending -and !$script:activityQueued -and !$script:updating) {
     Set-ActivityMessage 'Consulta disponible' 'Pulsa Actualizar para consultar la actividad de la cuenta.' $true
@@ -243,7 +244,7 @@ function Complete-Activity {
           }
           'unsupported' { Set-ActivityMessage 'Función no compatible' 'Esta versión de Codex no ofrece la consulta de actividad.' $true }
           'denied' { Set-ActivityMessage 'Acceso no disponible' 'Esta cuenta no puede consultar las estadísticas.' $true }
-          'empty' { Set-ActivityMessage 'Respuesta nula' 'El servicio no facilitó datos de actividad.' $true }
+          'empty' { Set-ActivityMessage 'Sin datos de actividad' 'El servicio no facilitó datos de actividad.' $true }
           'invalid' { Set-ActivityMessage 'Datos no válidos' 'No se ha podido validar la respuesta de actividad.' $true }
           'timeout' { Set-ActivityMessage 'Tiempo de espera agotado' 'Puedes volver a intentarlo más tarde.' $true }
           default { Set-ActivityMessage 'Error de comunicación' 'No se ha podido consultar la actividad. Inténtalo más tarde.' $true }

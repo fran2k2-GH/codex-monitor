@@ -85,7 +85,7 @@ public sealed class Grafico : Control {
         e=estilo;Datos=datos;modo=tipo;Seleccion=seleccionado;
         SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque|ControlStyles.Selectable,true);
         BackColor=e.Panel;ForeColor=e.Tinta;TabStop=true;Font=e.Letra();
-        AccessibleRole=AccessibleRole.Chart;AccessibleName="Actividad en tokens. Flechas para explorar, Inicio y Fin para ir a los extremos.";
+        AccessibleRole=AccessibleRole.Chart;AccessibleName="Tokens de la cuenta. Usa las flechas para explorar e Inicio y Fin para ir a los extremos.";
         Cursor=Cursors.Hand;ActualizarDescripcion();
     }
     void ActualizarDescripcion(){AccessibleDescription=Detalle();}
@@ -171,11 +171,11 @@ public sealed partial class Actividad:Pantalla {
     public Grafico Chart;
     int sel=-1;
     Perfil M;
-    string mensaje="Consulta desactivada",detalle="Activa la consulta bajo demanda en Configuración → General.";
+    string mensaje="Consulta desactivada",detalle="En Configuración → General, activa «Permitir consultar las estadísticas de la cuenta».";
     public bool PuedeLeer;
     public event EventHandler Solicitar;
     public event EventHandler Configurar;
-    public Actividad(int tema):base(tema,"Actividad de la cuenta",978,758,495){PrepararAyudas();}
+    public Actividad(int tema):base(tema,"Estadísticas de la cuenta",978,758,495){PrepararAyudas();}
     public void Mostrar(Perfil datos,string titulo,string info,bool habilitar){
         OcultarAyuda();
         if(!ReferenceEquals(M,datos)){
@@ -203,7 +203,7 @@ public sealed partial class Actividad:Pantalla {
         if(Chart!=null&&!Chart.IsDisposed)sel=Chart.Seleccion;
         Chart=null;
         bool estrecho=w<795;
-        Encabezado(v,w,"Actividad de la cuenta","Actividad compartida · Puede incluir ChatGPT");
+        Encabezado(v,w,"Estadísticas de la cuenta","Tokens y rachas · Puede incluir actividad de ChatGPT");
         v.Boton("ajustes","Configuración",18,77,160,38,()=>Configurar?.Invoke(this,EventArgs.Empty),0,false);
         var guia=v.Boton("ayudas","Ayuda · F1",w-254,77,98,38,()=>Recorrer(1),0,false);
         guia.AccessibleDescription=AccessibleDescription;
@@ -211,7 +211,7 @@ public sealed partial class Actividad:Pantalla {
         actualizar.Enabled=PuedeLeer;
         actualizar.AccessibleDescription="Solicita el resumen y las fechas disponibles de esta cuenta";
         int y=128,an=w-36;
-        Registrar(v,E.R(18,43,Math.Min(310,w-36),27),"Actividad compartida",compartida);
+        Registrar(v,E.R(18,43,Math.Min(360,w-36),27),"Actividad de la cuenta",compartida);
         Registrar(v,E.R(18,7,w-177,36),"Tokens y cuota",cuota);
         if(M==null){
             v.Caja(18,y,an,207);
@@ -228,7 +228,7 @@ public sealed partial class Actividad:Pantalla {
             Dato(v,x,t,col-8,nombre,valor);
             Registrar(v,E.R(x-2,t-2,col-2,60),nombre,info);
         }
-        Indicador(0,"Tokens acumulados",M.Valor("Total",M.Total),"Total de tokens que comunica el proveedor para la cuenta. Puede incluir actividad de ChatGPT y de Codex.");
+        Indicador(0,"Tokens acumulados",M.Valor("Total",M.Total),"Suma comunicada para la cuenta. Puede incluir ChatGPT y Codex y abarcar más días de los que muestra el gráfico.");
         Indicador(1,"Pico diario de tokens",M.Valor("Pico",M.Pico),"Mayor cantidad de tokens registrada en un solo día según el proveedor. Puede quedar fuera del intervalo visible.");
         Indicador(2,"Racha actual",M.Valor("Racha",M.Racha," días"),"Número actual de días consecutivos con actividad según el criterio del proveedor.");
         Indicador(3,"Racha máxima",M.Valor("MaxRacha",M.MaxRacha," días"),"Mayor número de días consecutivos con actividad registrado por el proveedor.");
@@ -244,7 +244,7 @@ public sealed partial class Actividad:Pantalla {
             Registrar(v,E.R(35,y+117,an-34,34),"Fecha de consulta",consultaInfo);
             return y+180;
         }
-        string fechas=Num(M.Dias.Count)+" días informados   ·   "+Rango(M.Dias.Keys.First(),M.Dias.Keys.Last());
+        string fechas=Num(M.Dias.Count)+(M.Dias.Count==1?" día con datos   ·   ":" días con datos   ·   ")+Rango(M.Dias.Keys.First(),M.Dias.Keys.Last());
         v.Texto(fechas,21,y,an-6,23,E.Suave,13,true);
         Registrar(v,E.R(21,y,estrecho?an-6:an-205,23),"Días informados","Fechas para las que el proveedor ha enviado un registro. Entre la primera y la última puede haber días sin datos.");
         if(estrecho)y+=23;

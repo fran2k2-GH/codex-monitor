@@ -16,6 +16,7 @@ public sealed class Ventana {
 public sealed class Capacidad {
     public string Cuenta, Plan, Hora, Estado, Motivo, Reinicios, Caducidad;
     public string Saldo, Edad;
+    public string Creditos => "Créditos adicionales · "+(Restringida?"Último saldo ":"")+Saldo;
     public string[] Restricciones=Array.Empty<string>(), OtrosVencimientos=Array.Empty<string>();
     public bool MostrarHora;
     public bool Restringida, Vigente, Parcial;
@@ -26,8 +27,20 @@ public sealed class Capacidad {
 public sealed class VistaPrevia : Control {
     public Estilo E;
     public Capacidad Datos;
-    public bool Cuenta,Plan,Reinicios,Motivo,Hora,Visual,Acceso;
-    public VistaPrevia(){DoubleBuffered=true;TabStop=false;AccessibleName="Vista previa del menú y del panel compacto";}
+    public bool Cuenta,Plan,Reinicios,Motivo,Hora,Visual,Acceso,Local;
+    public VistaPrevia(){
+        DoubleBuffered=true;TabStop=false;
+        AccessibleName="Vista previa del menú y del panel compacto";
+        AccessibleRole=AccessibleRole.Graphic;
+    }
+    IEnumerable<string> Acciones(){
+        yield return "Estado de la cuota…";
+        if(Acceso)yield return "Estadísticas de la cuenta…";
+        if(Local)yield return "Actividad de Codex…";
+        yield return "Diagnóstico del Monitor…";
+        yield return "Actualizar cuota ahora";
+        yield return "Configuración…";
+    }
     int Fila(Ventana v)=>string.IsNullOrEmpty(v.Renovacion)?36:55;
     int AltoMenu(){
         var m=Datos;
@@ -37,20 +50,38 @@ public sealed class VistaPrevia : Control {
         if(m.Ventanas.Any(v=>v.Extra))n+=24;
         if(!string.IsNullOrEmpty(m.Saldo))n+=24;
         if(Reinicios&&m.Reinicios!=null)n+=24+(m.Caducidad!=null?21:0);
-        return n+5+(Acceso?63:42)+13;
+        return n+5+21*Acciones().Count()+13;
     }
     int AltoPanel(){
         int n=Datos.Restringida?0:Datos.Ventanas.Count(v=>!v.Extra&&v.Queda.HasValue);
         return n==0?50:14+n*(Visual&&!E.Contraste?37:25)+(Hora?30:0);
     }
     public int AltoNecesario()=>E.D(AltoMenu()+14+AltoPanel());
+    public string Descripcion(){
+        var m=Datos;
+        var lineas=new List<string>{Identidad.Cabecera,m.Estado};
+        if(Plan)lineas.Add(m.Plan);
+        if(Cuenta)lineas.Add(m.Cuenta);
+        if(Motivo&&m.Restringida)lineas.Add(m.Motivo);
+        if(m.Restricciones.Length>0)lineas.Add("Restricción adicional");
+        foreach(var v in m.Ventanas.Where(v=>!v.Extra)){
+            lineas.Add(v.Nombre+" · "+v.Valor);
+            lineas.Add(v.Renovacion);
+        }
+        int extras=m.Ventanas.Count(v=>v.Extra);
+        if(extras>0)lineas.Add("Otras ventanas en Estado de la cuota · "+extras);
+        if(!string.IsNullOrEmpty(m.Saldo))lineas.Add(m.Creditos);
+        if(Reinicios){lineas.Add(m.Reinicios);lineas.Add(m.Caducidad);}
+        lineas.AddRange(Acciones());
+        return string.Join(". ",lineas.Where(s=>!string.IsNullOrEmpty(s)));
+    }
     protected override void OnPaint(PaintEventArgs a){
         var e=E;var m=Datos;if(e==null||m==null)return;
         var g=a.Graphics;g.Clear(e.Fondo);g.SmoothingMode=SmoothingMode.AntiAlias;
         int w=(int)(Width/e.Escala);
         int h=AltoMenu();
         e.Caja(g,0,0,w,h,e.Panel,12,e.Borde);
-        e.Texto(g,"Codex Monitor",15,10,w-125,28,e.Tinta,17,true);
+        e.Texto(g,Identidad.Cabecera,15,10,w-125,28,e.Tinta,17,true);
         if(Plan&&!string.IsNullOrEmpty(m.Plan)){
             e.Caja(g,w-109,12,95,24,e.Fondo,12);
             e.Texto(g,m.Plan,w-109,12,95,24,e.Azul,12,true,1);
@@ -59,7 +90,7 @@ public sealed class VistaPrevia : Control {
         if(Cuenta&&!string.IsNullOrEmpty(m.Cuenta)){e.Texto(g,m.Cuenta,15,y,w-30,20,e.Suave,13);y+=21;}
         e.Texto(g,m.Estado,15,y,w-30,22,m.Restringida?e.Rojo:e.Suave,13,true);y+=25;
         if(Motivo&&m.Restringida){e.Texto(g,m.Motivo,15,y,w-30,37,e.Suave,12,false,0,true);y+=37;}
-        if(m.Restricciones.Length>0){e.Texto(g,"Restricción adicional · Ver Detalles",15,y,w-30,22,e.Ambar,13);y+=24;}
+        if(m.Restricciones.Length>0){e.Texto(g,"Restricción adicional · Estado de la cuota",15,y,w-30,22,e.Ambar,13);y+=24;}
         e.Linea(g,15,y,w-15,y,e.Borde);y+=6;
         var visibles=m.Ventanas.Where(v=>!v.Extra).ToArray();
         foreach(var v in visibles){
@@ -70,16 +101,14 @@ public sealed class VistaPrevia : Control {
             y+=Fila(v);
         }
         int extras=m.Ventanas.Count-visibles.Length;
-        if(extras>0){e.Texto(g,"Otras ventanas en Detalles · "+extras,15,y,w-30,22,e.Suave,13);y+=24;}
-        if(!string.IsNullOrEmpty(m.Saldo)){e.Texto(g,(m.Restringida?"Último saldo · ":"Créditos · ")+m.Saldo,15,y,w-30,22,e.Tinta,13,true);y+=24;}
+        if(extras>0){e.Texto(g,"Estado de la cuota · Otras ventanas ("+extras+")",15,y,w-30,22,e.Suave,13);y+=24;}
+        if(!string.IsNullOrEmpty(m.Saldo)){e.Texto(g,m.Creditos,15,y,w-30,22,e.Tinta,13,true);y+=24;}
         if(Reinicios&&m.Reinicios!=null){
             e.Texto(g,m.Reinicios,15,y,w-30,22,e.Suave,13);y+=24;
             if(m.Caducidad!=null){e.Texto(g,m.Caducidad,15,y,w-30,21,e.Suave,12);y+=21;}
         }
         e.Linea(g,15,y,w-15,y,e.Borde);y+=5;
-        e.Texto(g,"Detalles",15,y,w-30,21,e.Tinta,13);y+=21;
-        if(Acceso){e.Texto(g,"Estadísticas",15,y,w-30,21,e.Tinta,13);y+=21;}
-        e.Texto(g,"Configuración",15,y,w-30,21,e.Tinta,13);
+        foreach(string accion in Acciones()){e.Texto(g,accion,15,y,w-30,21,e.Tinta,13);y+=21;}
         int x=(w-216)/2;
         y=h+12;
         bool barras=Visual&&!e.Contraste;
@@ -103,7 +132,7 @@ public sealed class VistaPrevia : Control {
 public sealed class Detalles : Pantalla {
     public Capacidad Datos;
     public bool MostrarReinicios,MostrarMotivo;
-    public Detalles(int tema):base(tema,"Detalles",762,492,395){}
+    public Detalles(int tema):base(tema,"Estado de la cuota",762,492,395){}
     protected override void OnLoad(EventArgs args){
         base.OnLoad(args);
         int alto=Math.Min(Screen.FromControl(this).WorkingArea.Height-68,Vista.Height+E.D(6));
@@ -133,8 +162,8 @@ public sealed class Detalles : Pantalla {
     }
     protected override int Componer(Lienzo v,int w){
         var m=Datos;
-        string edad=m.Edad==null?"Última lectura de capacidad":m.MostrarHora&&m.Hora!=null?"Lectura de las "+m.Hora+" · "+m.Edad:m.Edad;
-        Encabezado(v,w,"Detalles",edad);
+        string edad=m.Edad==null?"Sin lectura confirmada":m.MostrarHora&&m.Hora!=null?"Lectura de las "+m.Hora+" · "+m.Edad:"Última lectura · "+m.Edad;
+        Encabezado(v,w,"Estado de la cuota",edad);
         bool doble=w>=682&&m.Ventanas.Count>0;
         int an=doble?(w-50)/2:w-36,a=an-32;
         int y=81;
@@ -143,10 +172,15 @@ public sealed class Detalles : Pantalla {
             if(filas.Length==0)continue;
             string Etiqueta(Ventana f)=>f.Reserva?(string.IsNullOrEmpty(f.Duracion)?"Disponible":"Disponible · "+f.Duracion):f.Nombre;
             int Altura(Ventana f)=>Alto(Etiqueta(f),a-80,15,true)+24+(f.Renovacion==null?0:Alto(f.Renovacion,a,13)+4);
-            int alto=56+filas.Sum(Altura);
+            string guia=reserva?"":"Cada porcentaje indica lo que queda en ese periodo. Los porcentajes no se suman.";
+            if(!reserva&&filas.Any(f=>f.Renovacion!=null))guia+=" El reinicio indica cuándo se renueva ese límite.";
+            if(filas.Any(f=>!f.Queda.HasValue))guia=(guia+" Un guion indica que el dato está por confirmar.").Trim();
+            int hg=guia.Length==0?0:Alto(guia,a,13)+6;
+            int alto=56+hg+filas.Sum(Altura);
             v.Caja(18,y,an,alto);
             v.Texto(reserva?"Reserva GPT":"Capacidad restante",34,y+12,a,26,E.Tinta,17,true);
-            int q=y+47;
+            if(hg>0)v.Texto(guia,34,y+42,a,hg,E.Suave,13,false,0,true);
+            int q=y+47+hg;
             foreach(var f in filas){
                 int hc=Alto(Etiqueta(f),a-80,15,true);
                 v.Texto(Etiqueta(f),34,q,a-80,hc,E.Tinta,15,true,0,true);
@@ -162,17 +196,21 @@ public sealed class Detalles : Pantalla {
         var notas=new List<string>();
         string estado=m.Estado;
         if(m.Restringida)notas.Add(MostrarMotivo?m.Motivo:"Consulta los ajustes de uso de Codex.");
-        else if(!m.Vigente)notas.Add("Comprueba la conexión y la sesión de Codex.");
-        else if(!m.Parcial&&m.Ventanas.Count>0)estado="Sin restricciones informadas";
-        else if(!m.Parcial&&m.Estado.StartsWith("Actualizado"))estado="Sin ventanas seleccionadas";
+        else if(!m.Vigente)notas.Add("Usa «Actualizar cuota ahora» en el menú. Si sigue sin haber datos, abre «Diagnóstico del Monitor».");
+        else if(!m.Parcial&&m.Ventanas.Count>0&&m.Estado.StartsWith("Actualizado"))estado="Sin restricciones informadas";
+        else if(!m.Parcial&&m.Estado.StartsWith("Actualizado")){
+            estado="Sin ventanas seleccionadas";
+            notas.Add("Elige los periodos en Configuración → Avanzada → Capacidad restante.");
+        }
         if(m.Restricciones.Length>0){
             if(!m.Restringida)estado="Restricción adicional";
             if(MostrarMotivo)notas.AddRange(m.Restricciones);
         }
+        if(m.Parcial&&estado!="Lectura parcial")notas.Add("La lectura es parcial.");
         if(m.Restringida||m.Parcial)notas.Add("Comprueba la disponibilidad antes de usar estos valores.");
-        t=Tarjeta(v,x,t,an,"Estado de uso",estado,notas,m.Restringida?E.Rojo:m.Restricciones.Length>0?E.Ambar:E.Tinta);
+        t=Tarjeta(v,x,t,an,"Estado de uso",estado,notas,m.Restringida?E.Rojo:m.Restricciones.Length>0||m.Parcial||!m.Vigente?E.Ambar:E.Tinta);
         if(!string.IsNullOrEmpty(m.Saldo))
-            t=Tarjeta(v,x,t,an,m.Restringida?"Último saldo de créditos":"Créditos",m.Saldo,Array.Empty<string>(),E.Azul);
+            t=Tarjeta(v,x,t,an,"Créditos adicionales",m.Saldo,m.Restringida?new[]{"Último saldo. Disponibilidad por confirmar."}:Array.Empty<string>(),E.Azul);
         if(MostrarReinicios&&m.Reinicios!=null){
             var fechas=new List<string>();
             if(m.Caducidad!=null)fechas.Add(m.Caducidad);
@@ -181,6 +219,10 @@ public sealed class Detalles : Pantalla {
             t=Tarjeta(v,x,t,an,"Reinicios adicionales",m.Reinicios,fechas,E.Azul);
         }
         int fin=Math.Max(y,t);
+        const string diferencia="La cuota es el uso incluido en tu suscripción. Los créditos adicionales son un saldo aparte.";
+        int h=Alto(diferencia,w-44,13);
+        v.Texto(diferencia,22,fin,w-44,h,E.Suave,13,false,0,true);
+        fin+=h+8;
         v.Boton("cerrar","Cerrar",w-140,fin,122,38,Close,0,false);
         return fin+54;
     }

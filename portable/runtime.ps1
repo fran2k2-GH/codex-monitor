@@ -110,7 +110,7 @@ function Start-Server {
     $script:serverEpoch++
     $script:requestId = 1
     $script:stderrTask = $script:server.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
-    Send-JsonLine $script:server.StandardInput @{method='initialize';id=1;params=@{clientInfo=@{name='codex-monitor';title='Codex Monitor';version='1.3.0'}}}
+    Send-JsonLine $script:server.StandardInput @{method='initialize';id=1;params=@{clientInfo=@{name='codex-monitor';title='Codex Monitor';version='1.5.0'}}}
     # El arranque en frío puede ocupar buena parte del primer intervalo de un minuto.
     $init = Read-Response $script:server.StandardOutput 1 -TimeoutSeconds 45
     if (-not (Test-RpcResult $init 'initialize')) { throw 'No se pudo iniciar Codex.' }

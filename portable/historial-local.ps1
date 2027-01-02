@@ -8,7 +8,7 @@ function Get-LocalHistoryFiles {
 }
 
 function Confirm-LocalHistoryDeletion($Form) {
-  $text='Se eliminará el historial de actividad local de todos los días. La tabla en directo y el histórico de cuota se conservarán. Si el guardado sigue activo, empezará un historial nuevo con la próxima petición.'
+  $text='Se eliminará el historial de actividad local de todos los días. La tabla en directo y el historial de cuota se conservarán. Si el guardado sigue activo, empezará un historial nuevo con la próxima petición.'
   [Windows.Forms.MessageBox]::Show($Form,$text+"`n`n¿Borrar todo el historial de actividad?",'Codex Monitor','YesNo','Warning','Button2') -eq 'Yes'
 }
 
@@ -19,7 +19,7 @@ function Clear-LocalHistory($Form) {
       else { Get-LocalHistoryFiles }
     foreach ($file in $files) { [IO.File]::Delete($file.FullName) }
   } catch {
-    $null=[Windows.Forms.MessageBox]::Show($Form,'No se pudo borrar todo el historial. Comprueba los permisos y vuelve a intentarlo.','Actividad local','OK','Warning')
+    $null=[Windows.Forms.MessageBox]::Show($Form,'No se pudo borrar todo el historial. Comprueba los permisos y vuelve a intentarlo.','Historial de actividad','OK','Warning')
   }
   Update-LocalHistory $Form
 }
@@ -76,7 +76,7 @@ function Show-LocalHistoryDay($Form) {
         }
         $data=[string[]](@($period,$row.Sesion,$agent,$row.Modelo,$row.Desde.ToString('HH:mm:ss'),$row.Hasta.ToString('HH:mm:ss'),$elapsed)+$values)
         $item=$list.Items.Add([Windows.Forms.ListViewItem]::new($data))
-        $item.ToolTipText=Format-LocalCoverage $row
+        $item.ToolTipText=Format-LocalCoverage $row -Historial
       }
     }
     if ($list.Items.Count) {
@@ -91,15 +91,15 @@ function Show-LocalHistoryDay($Form) {
       $item=[Windows.Forms.ListViewItem]::new([string[]](@($title,'','','',$first.ToString('HH:mm:ss'),$last.ToString('HH:mm:ss'),$range)+$values))
       if ($ui.selection) { $item.BackColor=$ui.selection }
       if ($legacy) { $counts.Finalizadas=$null }
-      $item.ToolTipText=$ui.summary=Format-LocalCoverage $counts
+      $item.ToolTipText=$ui.summary=Format-LocalCoverage $counts -Historial
       $null=$list.Items.Insert(0,$item)
     }
     $ui.message=if ($incomplete) { 'Historial incompleto. Hay datos que no se han podido leer o guardar.' }
-      else { 'Solo cierres guardados, sin separar cuentas. Elige una fila para ver su cobertura.' }
+      else { 'Datos de este equipo, sin separar cuentas. Solo los cierres suman tokens. Elige una fila para ver su cobertura.' }
     Set-LocalCoverageHint $ui
   } catch {
     $list.Items.Clear()
-    $ui.status.Text='No se pudo leer el resumen de este día.'
+    $ui.status.Text='No se pudo mostrar el resumen de este día.'
   } finally { $list.EndUpdate() }
 }
 
@@ -130,14 +130,14 @@ function Update-LocalHistory($Form) {
 
 function Show-LocalHistory {
   if ($script:historyForm) {
-    $script:historyForm.WindowState='Normal'
+    if ($script:historyForm.WindowState -eq 'Minimized') { $script:historyForm.WindowState='Normal' }
     Update-LocalHistory $script:historyForm
     $script:historyForm.Activate()
     return
   }
   $form=[Windows.Forms.Form]::new()
   $form.Text='Codex Monitor · Historial de actividad local'
-  $form.StartPosition='CenterScreen'
+  $form.StartPosition='Manual'
   $form.ShowInTaskbar=$form.ShowIcon=$false
   $form.AutoScaleMode='None'
   $form.Font=[Drawing.Font]::new('Segoe UI',10)
@@ -155,7 +155,7 @@ function Show-LocalHistory {
   $top.Dock='Top'
   $top.Height=[int](49*$scale)
   $label=[Windows.Forms.Label]::new()
-  $label.Text='Resumen diario'
+  $label.Text='Resumen &diario'
   $label.TextAlign='MiddleLeft'
   $label.SetBounds(0,0,[int](124*$scale),[int](34*$scale))
   $day=[Windows.Forms.ComboBox]::new()
@@ -175,6 +175,10 @@ function Show-LocalHistory {
     $refresh=[Pizarra.Accion]::new($style,'&Actualizar',0,$colors.background)
     $clear=[Pizarra.Accion]::new($style,'&Borrar historial…',0,$colors.background)
   }
+  $refresh.AccessibleName=$refresh.Text.Replace('&','')
+  $refresh.AccessibleDescription='Actualiza los resúmenes guardados en este equipo.'
+  $clear.AccessibleDescription='Pide confirmación para borrar todos los días del historial de actividad. Conserva la tabla y el historial de cuota.'
+  $clear.AccessibleName=$clear.Text.Replace('&','')
   $refresh.SetBounds([int](284*$scale),0,[int](114*$scale),[int](34*$scale))
   $clear.Dock='Right'
   $clear.Width=[int](162*$scale)
@@ -192,9 +196,13 @@ function Show-LocalHistory {
   $list.FullRowSelect=$true
   $list.MultiSelect=$false
   $list.ShowItemToolTips=$true
-  $list.Add_SelectedIndexChanged({ Set-LocalCoverageHint $this.FindForm().Tag })
+  $list.Add_SelectedIndexChanged({
+    $owner=$this.FindForm()
+    if ($owner -and $owner.Tag -and !$owner.Disposing) { Set-LocalCoverageHint $owner.Tag }
+  })
   $list.HeaderStyle='Nonclickable'
-  $list.AccessibleName='Totales del día y actividad por agente y modelo'
+  $list.AccessibleName='Totales del día y actividad local por agente y modelo'
+  $list.AccessibleDescription='Puede haber inicios sin cierre. Solo los cierres suman tokens. Selecciona una fila para ver cuántos tienen datos.'
   $list.BackColor=$colors.surface
   $list.ForeColor=$colors.ink
   $columns=[ordered]@{'Periodo'=78;'Sesión'=68;'Agente'=124;'Modelo'=132;'Desde'=88;'Hasta'=88;'Intervalo'=92
@@ -208,11 +216,17 @@ function Show-LocalHistory {
   $note.Height=[int](58*$scale)
   $note.TextAlign='MiddleLeft'
   $note.ForeColor=$colors.detail
-  $note.Text="* Suma parcial por cierres sin total.   ? Cobertura desconocida.   — Sin dato.`nEl intervalo incluye pausas. La estimación no indica un cobro real."
+  $note.Text="* Suma parcial por cierres sin total.   ? Cobertura desconocida.   — Sin dato.`nEl intervalo incluye pausas. La estimación no confirma cobros ni la cuota consumida."
   $form.Controls.AddRange(@($list,$status,$top,$note))
   $form.Tag=@{day=$day;clear=$clear;list=$list;status=$status;hint=$status;selection=$colors.selection}
-  $form.Add_FormClosed({ $this.Font.Dispose(); $script:historyForm=$null })
+  $form.Add_Disposed({
+    $this.Font.Dispose()
+    if ($script:historyForm -eq $this) { $script:historyForm=$null }
+  })
   $script:historyForm=$form
-  Update-LocalHistory $form
-  $form.Show()
+  try {
+    Update-LocalHistory $form
+    Set-LocalWindowBounds $form $space
+    $form.Show()
+  } catch { $form.Dispose(); throw }
 }

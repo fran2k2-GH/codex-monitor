@@ -13,6 +13,10 @@ namespace Pizarra
         Historial historial;
         public Historial Archivo { get { lock (grupos) return historial; } }
 
+        // Instantáneas de lectura sin consultar filas ni tomar el bloqueo del receptor.
+        public DateTime? PrimeraRecepcion => Volatile.Read(ref periodo)?.Desde;
+        public Historial HistorialActual => Volatile.Read(ref historial);
+
         public bool ConfigurarHistorial(string carpeta)
         {
             Historial anterior;
@@ -72,6 +76,15 @@ namespace Pizarra
             bool cerrado;
             volatile bool fallo, incompleto;
             public bool Error => fallo || incompleto;
+            volatile bool pendiente;
+            long ultimoGuardado;
+            public bool Pendiente => pendiente;
+            public DateTime? UltimoGuardadoUtc {
+                get {
+                    long ticks = Interlocked.Read(ref ultimoGuardado);
+                    return ticks == 0 ? (DateTime?)null : new DateTime(ticks, DateTimeKind.Utc);
+                }
+            }
 
             internal Historial(string ruta)
             {
@@ -112,6 +125,8 @@ namespace Pizarra
                     {
                         reloj.Change(Timeout.Infinite, Timeout.Infinite);
                         pendientes.Clear();
+                        pendiente = false;
+                        Interlocked.Exchange(ref ultimoGuardado, 0);
                         actual = null;
                         incompleto = fallo = false;
                     }
@@ -215,7 +230,11 @@ namespace Pizarra
                     // en que llega, incluso sin inicio previo o sin token_usage.
                     if (!string.IsNullOrEmpty(estado)) SumarTokens(fila, uso);
                     actual.Revision++;
-                    if (pendientes.Count == 0) reloj.Change(10000, Timeout.Infinite);
+                    if (pendientes.Count == 0)
+                    {
+                        pendiente = true;
+                        reloj.Change(10000, Timeout.Infinite);
+                    }
                     if (!pendientes.Contains(actual)) pendientes.Add(actual);
                 }
             }
@@ -247,6 +266,7 @@ namespace Pizarra
                 {
                     using (flujo) JsonSerializer.Serialize(flujo, filas);
                     File.Move(temporal, bloque.Ruta, true);
+                    Interlocked.Exchange(ref ultimoGuardado, DateTime.UtcNow.Ticks);
                 }
                 finally { File.Delete(temporal); }
                 lock (pendientes)
@@ -270,7 +290,10 @@ namespace Pizarra
                     }
                     fallo = error;
                     lock (pendientes)
-                        if (pendientes.Count != 0) reloj.Change(10000, Timeout.Infinite);
+                    {
+                        pendiente = pendientes.Count != 0;
+                        if (pendiente) reloj.Change(10000, Timeout.Infinite);
+                    }
                     return !Error;
                 }
             }

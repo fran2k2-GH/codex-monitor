@@ -64,10 +64,10 @@ internal sealed class AyudaActividad : Control {
 }
 
 public sealed partial class Actividad {
-    const string compartida="El histórico puede incluir actividad de ChatGPT y de Codex. No se ha confirmado que sea exclusivo de Codex.";
-    const string cuota="Los tokens miden actividad y no equivalen directamente a créditos ni a porcentajes de cuota. Consulta las barras de cinco horas y semana para ver tu capacidad restante.";
+    const string compartida="La cuenta puede incluir actividad de ChatGPT y de Codex. «Actividad de Codex» muestra por separado lo que el Monitor observa en este equipo.";
+    const string cuota="Los tokens son unidades de información que el modelo recibe o genera. Su número no indica la cuota consumida ni los créditos cobrados. Consulta «Estado de la cuota» para ver cuánto te queda.";
     const string consultaInfo="Hora local en la que se obtuvo esta lectura del proveedor. Cambiar de periodo conserva la misma lectura.";
-    const string coberturaInfo="Días con registro frente a los días transcurridos del periodo seleccionado. Un día con cero tokens también cuenta.";
+    const string coberturaInfo="Compara los días con datos con los días transcurridos del periodo. Un día con cero tokens también cuenta. Si faltan días, la suma es parcial.";
     const string abiertoInfo="El periodo sigue en curso. Los tokens registrados pueden aumentar hasta el cierre.";
     const string ausente="El proveedor no ha facilitado información para esa fecha. Un guion indica que falta el dato. El círculo vacío representa un cero confirmado.";
     const string cero="El proveedor ha comunicado cero tokens en este periodo. En el gráfico se representa con un círculo vacío.";

@@ -1,5 +1,13 @@
 # Cambios de Codex Monitor
 
+## 1.5.0
+
+- **Estado de la cuota** separa capacidad, reservas, reinicios y créditos adicionales. Las lecturas parciales conservan las ventanas válidas y excluyen del histórico las cifras contradictorias. Se tolera hasta un segundo de variación del reinicio con el mismo contexto confirmado.
+- **Estadísticas de la cuenta** distingue el uso agregado de la actividad observada en el equipo. **Marcar inicio** mide una sesión y sus subagentes desde un punto elegido sin perder el acumulado. Se aclaran la cobertura y los créditos estimados.
+- **Diagnóstico del Monitor** distingue consulta, recepción, cierres y guardado. Incluye datos técnicos y una guía de recuperación. Al desactivar la actividad se indica si no se pudo confirmar la parada o guardar la decisión.
+- Se protegen las preferencias dañadas o de versiones futuras y se comprueba la configuración de Codex antes de escribir. Las [copias manuales protegidas](GUIA.md) permiten extraer cada archivo por separado incluso sin iniciar el Monitor.
+- Mejoran el tamaño de las ventanas, el teclado, la selección y las ayudas accesibles. Se mantienen los formatos de 1.3.0 y la elección de búsqueda de versiones. Se reconoce el lanzador de la 1.3.0 pública para actualizar el acceso de Inicio con confirmación.
+
 ## 1.3.0
 
 ### Actividad local e historial

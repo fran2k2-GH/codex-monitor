@@ -8,6 +8,12 @@ using Microsoft.Win32;
 using System.Linq;
 using System.Runtime.InteropServices;
 
+public static class Identidad {
+    public const string Tecnica="1.5.0";
+    public static readonly string Version=Tecnica.Replace("-rc.", "-RC");
+    public static readonly string Cabecera="Codex Monitor · "+Version;
+}
+
 public sealed class Estilo {
     public readonly Color Fondo,Panel,Borde,Tinta,Suave,Azul,Serie,Verde,Ambar,Rojo,Neutro,Seleccion,SobreAzul;
     public readonly bool Oscuro,Contraste;
@@ -41,9 +47,10 @@ public sealed class Estilo {
     }
     public static void Liberar(){foreach(var f in tipos.Values)f.Dispose();tipos.Clear();}
     public const TextFormatFlags Base=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.PreserveGraphicsTranslateTransform;
-    public void Texto(Graphics g,string txt,float x,float y,float w,float h,Color color,float size=14,bool bold=false,int align=0,bool wrap=false){
+    public void Texto(Graphics g,string txt,float x,float y,float w,float h,Color color,float size=14,bool bold=false,int align=0,bool wrap=false,bool atajos=false){
         var flags=Base|(wrap?TextFormatFlags.WordBreak:TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis)|
             (align==2?TextFormatFlags.Right:align==1?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left);
+        if(atajos)flags&=~TextFormatFlags.NoPrefix;
         TextRenderer.DrawText(g,txt,Letra(size,bold),R(x,y,w,h),color,flags);
     }
     public void Caja(Graphics g,float x,float y,float w,float h,Color fill,float radius=10,Color? line=null){
@@ -85,7 +92,8 @@ public class Accion : Button {
         Color fill=!Enabled?BackColor:Tipo==1?E.Azul:Tipo==2||active?E.Seleccion:Tipo==3?BackColor:E.Panel;
         Color ink=!Enabled?E.Neutro:Tipo==1?E.SobreAzul:Tipo==2||active?E.Azul:E.Tinta;
         E.Caja(g,1,1,w-2,h-2,fill,7,active||Focused||Tipo==2?E.Azul:Tipo==3?BackColor:E.Borde);
-        E.Texto(g,Text.Replace("&",""),Tipo==3?10:4,0,w-(Tipo==3?34:8),h,ink,14,Tipo!=3,Tipo==3?0:1);
+        bool atajo=UseMnemonic&&ShowKeyboardCues&&Text.Contains('&');
+        E.Texto(g,atajo?Text:Text.Replace("&",""),Tipo==3?10:4,0,w-(Tipo==3?34:8),h,ink,14,Tipo!=3,Tipo==3?0:1,atajos:atajo);
         if(Tipo==3){E.Linea(g,w-18,h/2-4,w-14,h/2,E.Suave,1.5f);E.Linea(g,w-14,h/2,w-18,h/2+4,E.Suave,1.5f);}
         if(Focused)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-E.D(4),-E.D(4)),ink,fill);
     }
@@ -218,7 +226,7 @@ public abstract class Pantalla:Form {
         var v=new Lienzo(E);v.SuspendLayout();
         int h=Componer(v,w);
         v.Size=new Size(E.D(w),E.D(h));
-        v.ResumeLayout(false);v.AccessibleName=Text;v.Describir();
+        v.ResumeLayout(false);v.AccessibleName=Text+" · "+Identidad.Version;v.Describir();
         Marco.SuspendLayout();Marco.AutoScrollPosition=Point.Empty;
         if(anterior!=null)Marco.Controls.Remove(anterior);
         Vista=v;Marco.Controls.Add(v);Marco.ResumeLayout(true);
@@ -232,9 +240,11 @@ public abstract class Pantalla:Form {
         v.Invalidate(true);
     }
     protected void Encabezado(Lienzo v,int w,string s,string sub){
-        v.Texto(s,18,10,w-177,35,E.Tinta,w<540?19:23,true);
+        int anchoVersion=w<400?124:156;
+        int inicioVersion=w-19-anchoVersion;
+        v.Texto(s,18,10,inicioVersion-26,35,E.Tinta,w<540?19:23,true);
         v.Texto(sub,19,46,w-38,23,E.Suave,13);
-        v.Chip("Versión 1.3.0",w-148,17,129);
+        v.Chip("Versión "+Identidad.Version,inicioVersion,17,anchoVersion);
     }
 }
 }

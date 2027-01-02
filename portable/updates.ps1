@@ -1,4 +1,5 @@
-$script:monitorVersion = '1.3.0'
+$script:monitorVersion = [Pizarra.Identidad]::Tecnica
+$script:monitorDisplay = [Pizarra.Identidad]::Version
 $script:releaseApi = 'https://api.github.com/repos/fran2k2-GH/codex-monitor/releases/latest'
 $script:releasePage = 'https://github.com/fran2k2-GH/codex-monitor/releases'
 
@@ -6,6 +7,15 @@ function Get-ReleaseVersion($Tag) {
   if ($Tag -is [string] -and $Tag -cmatch '\A[vV]?((?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2})\z') {
     return [version]$Matches[1]
   }
+}
+
+# Solo una versión local sin sufijo puede consultar publicaciones estables.
+$script:monitorNumber = Get-ReleaseVersion ($script:monitorVersion.Split('-')[0])
+$script:stableChannel = $null -ne (Get-ReleaseVersion $script:monitorVersion)
+
+function Test-NewerRelease([version]$Version) {
+  # Una publicación estable sucede a las preliminares del mismo número.
+  $Version -gt $script:monitorNumber -or (!$script:stableChannel -and $Version -eq $script:monitorNumber)
 }
 
 function Get-ReleaseTime { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
@@ -27,7 +37,7 @@ function Read-ReleaseState {
     }
     if ($data.result -isnot [string] -or $data.result -cnotin 'none','current','ahead','available','missing','error','limited') { throw 'Estado incorrecto' }
     $record.result = $data.result
-    if ((Get-ReleaseVersion $data.available) -gt [version]$script:monitorVersion) {
+    if (Test-NewerRelease (Get-ReleaseVersion $data.available)) {
       $record.available = $data.available
     } elseif ($record.result -eq 'available') { $record.result = 'none' }
     if (Get-ReleaseVersion $data.lastTag) {
@@ -103,14 +113,15 @@ function Read-ReleaseResponse([Net.Http.HttpResponseMessage]$Response) {
     $tag = $item.GetProperty('tag_name').GetString()
     $version = Get-ReleaseVersion $tag
     if (!$version) { return @{result='error'} }
-    if ($version -gt [version]$script:monitorVersion) { return @{result='available';tag=$tag} }
-    if ($version -lt [version]$script:monitorVersion) { return @{result='ahead';tag=$tag} }
+    if (Test-NewerRelease $version) { return @{result='available';tag=$tag} }
+    if ($version -lt $script:monitorNumber) { return @{result='ahead';tag=$tag} }
     return @{result='current';tag=$tag}
   } catch { return @{result='error'} }
   finally { if ($json) { $json.Dispose() } }
 }
 
 function Open-ReleasePage {
+  if (!$script:stableChannel) { return }
   $url = $script:releasePage
   $tag = $script:releases.available
   # Nunca abrir direcciones recibidas en la respuesta ni en el archivo local.
@@ -123,6 +134,12 @@ function Update-ReleaseDisplay($Form=$script:settingsForm) {
   if (!$Form -or $Form.IsDisposed) { return }
   $ui = $Form.Tag
   $r = $script:releases
+  if (!$script:stableChannel) {
+    $ui.checkNow.Enabled=$ui.releasesLink.Enabled=$ui.autoUpdates.Enabled=$false
+    $ui.releaseStatus.Text='Búsqueda de versiones deshabilitada en esta edición preliminar.'
+    $ui.privacy.Text='Se conserva tu preferencia para la versión estable.'
+    return
+  }
   $ui.checkNow.Enabled = !$script:releaseTask
   $text = if ($script:releaseTask) { 'Buscando actualizaciones…' }
     else {
@@ -155,12 +172,13 @@ function Update-ReleaseDisplay($Form=$script:settingsForm) {
 
 function Show-ReleaseNotice($Version) {
   if (!$script:notify.TryShowBalloonTip(5000,'Actualización disponible',
-    "Instalada $script:monitorVersion · Disponible $Version. Consulta la publicación en Configuración.",[Windows.Forms.ToolTipIcon]::Info)) {
+    "Instalada $script:monitorDisplay · Disponible $Version. Consulta la publicación en Configuración.",[Windows.Forms.ToolTipIcon]::Info)) {
     throw 'Windows no aceptó el aviso de actualización.'
   }
 }
 
 function Complete-ReleaseCheck {
+  if (!$script:stableChannel) { return }
   if (!$script:releaseTask.IsCompleted) { return }
   $response = $null
   try {
@@ -198,7 +216,7 @@ function Complete-ReleaseCheck {
 }
 
 function Start-ReleaseCheck([switch]$Manual) {
-  if ($script:closing -or $script:releaseTask -or !$script:releaseTimer) { return }
+  if (!$script:stableChannel -or $script:closing -or $script:releaseTask -or !$script:releaseTimer) { return }
   $now = Get-ReleaseTime
   $r = $script:releases
   if (!$Manual -and (!$script:preferences.autoUpdates -or $now -lt ($r.checkedAt + 86400000L))) { return }
@@ -220,6 +238,7 @@ function Start-ReleaseCheck([switch]$Manual) {
 }
 
 function Sync-ReleaseSchedule {
+  if (!$script:stableChannel) { return }
   $timer = $script:releaseTimer
   $timer.Stop()
   if ($script:releaseTask -and !$script:releaseManual -and !$script:preferences.autoUpdates) {
@@ -239,6 +258,7 @@ function Sync-ReleaseSchedule {
 }
 
 function Initialize-ReleaseChecks {
+  if (!$script:stableChannel) { return }
   $script:releases = Read-ReleaseState
   $script:releaseTimer = [Windows.Forms.Timer]::new()
   $script:releaseTimer.Add_Tick({

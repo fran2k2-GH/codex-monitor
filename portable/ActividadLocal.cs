@@ -22,6 +22,22 @@ namespace Pizarra
             public long? Tokens, SinCache, EnCache, Salida, Milisegundos;
             public decimal? CreditosEstimados;
             public DateTime Ultima;
+            public string Limitacion;
+            internal Fila Copiar() => (Fila)MemberwiseClone();
+        }
+
+        // La interfaz solo conserva esta identidad. Las referencias de cálculo no salen del receptor.
+        public sealed class MarcaSesion
+        {
+            public int Sesion { get; }
+            public DateTime Desde { get; } = DateTime.Now;
+            public int PendientesIniciales { get; }
+
+            internal MarcaSesion(int sesion, int pendientes)
+            {
+                Sesion = sesion;
+                PendientesIniciales = pendientes;
+            }
         }
 
         public sealed class Periodo
@@ -56,6 +72,7 @@ namespace Pizarra
         public Periodo Acumulacion { get { lock (grupos) return periodo; } }
         public int Revision => Volatile.Read(ref revision);
         volatile bool cerrado;
+        public bool Cerrado => cerrado;
         public int Puerto { get; private set; }
 
         public ActividadLocal(int puerto, string clave)
@@ -71,16 +88,21 @@ namespace Pizarra
 
         public void Dispose()
         {
-            cerrado = true;
-            servidor.Stop();
-            ConfigurarHistorial(null);
-            Limpiar();
+            // El mismo bloqueo que Registrar fija el corte incluso para conexiones en curso.
+            lock (grupos) cerrado = true;
+            try { servidor?.Stop(); }
+            finally
+            {
+                try { ConfigurarHistorial(null); }
+                finally { Limpiar(); }
+            }
         }
 
         public void Limpiar()
         {
             lock (grupos)
             {
+                InvalidarMarca();
                 grupos.Clear();
                 Recortada = false;
                 if (cerrado) { cerrados.Clear(); orden.Clear(); }
@@ -91,24 +113,120 @@ namespace Pizarra
             }
         }
 
+        static Fila Mostrar(Agente agente)
+        {
+            var fila = agente.Datos.Copiar();
+            fila.Pendientes = agente.Inicios.Count;
+            if (fila.Pendientes != 0)
+                fila.Estado = agente.Inicios.Values.Any(i => Environment.TickCount64 - i < 300000)
+                    ? "En curso" : "Sin confirmar";
+            return fila;
+        }
+
         public Fila[] Consultar()
         {
             lock (grupos)
+                return grupos.Values.SelectMany(g => g.Agentes.Values).Select(Mostrar)
+                    .OrderBy(f => f.Sesion).ThenBy(f => f.Agente).ToArray();
+        }
+
+        // Una sesión puede tener el principal (0) y hasta MaxAgentes subagentes.
+        // Es una sola referencia acotada, sin identificadores de solicitudes ni historial.
+        const int MaxAgentes = 128;
+        MarcaSesion marca;
+        Fila[] alMarcar;
+        bool marcaPerdida;
+        public MarcaSesion Marca { get { lock (grupos) return marca; } }
+        public bool MarcaPerdida { get { lock (grupos) return marcaPerdida; } }
+
+        void InvalidarMarca()
+        {
+            if (marca == null) return;
+            marca = null;
+            alMarcar = null;
+            marcaPerdida = true;
+        }
+
+        public bool MarcarInicio(int sesion, Periodo esperado, MarcaSesion anterior)
+        {
+            lock (grupos)
             {
-                return grupos.Values.SelectMany(g => g.Agentes.Values).Select(a => {
-                    var d = a.Datos;
-                    var estado = d.Estado;
-                    if (a.Inicios.Count != 0)
-                        estado = a.Inicios.Values.Any(i => Environment.TickCount64 - i < 300000)
-                            ? "En curso" : "Sin confirmar";
-                    return new Fila { Sesion=d.Sesion, Agente=d.Agente, Modelo=d.Modelo,
-                        Finalizadas=d.Finalizadas, ConTotal=d.ConTotal, ConDesglose=d.ConDesglose,
-                        ConTarifa=d.ConTarifa, Estimables=d.Estimables, Pendientes=a.Inicios.Count,
-                        Ultima=d.Ultima, Tokens=d.Tokens, SinCache=d.SinCache, EnCache=d.EnCache,
-                        Salida=d.Salida, CreditosEstimados=d.CreditosEstimados, Estado=estado, Errores=d.Errores,
-                        Canceladas=d.Canceladas, Milisegundos=d.Milisegundos };
-                }).OrderBy(f => f.Sesion).ThenBy(f => f.Agente).ToArray();
+                // Impide que una confirmación antigua se aplique a un número de sesión reutilizado.
+                if (cerrado || esperado == null || periodo != esperado || anterior != marca) return false;
+                var grupo = grupos.Values.FirstOrDefault(g => g.Numero == sesion);
+                if (grupo == null) return false;
+                var inicio = new Fila[MaxAgentes + 1];
+                int pendientes = 0;
+                foreach (var agente in grupo.Agentes.Values)
+                {
+                    var fila = agente.Datos.Copiar();
+                    fila.Pendientes = agente.Inicios.Count;
+                    pendientes += fila.Pendientes;
+                    fila.Modelo = fila.Estado = null;
+                    fila.Ultima = default;
+                    fila.Milisegundos = null;
+                    inicio[fila.Agente] = fila;
+                }
+                alMarcar = inicio;
+                marca = new MarcaSesion(sesion, pendientes);
+                marcaPerdida = false;
+                return true;
             }
+        }
+
+        public Fila[] ConsultarDesdeMarca(MarcaSesion esperada)
+        {
+            lock (grupos)
+            {
+                if (cerrado || esperada == null || esperada != marca) return null;
+                var grupo = grupos.Values.FirstOrDefault(g => g.Numero == marca.Sesion);
+                return grupo?.Agentes.Values.Select(DesdeMarca).OrderBy(f => f.Agente).ToArray();
+            }
+        }
+
+        Fila DesdeMarca(Agente agente)
+        {
+            var fila = Mostrar(agente);
+            var anterior = alMarcar[fila.Agente] ?? new Fila();
+            fila.Finalizadas -= anterior.Finalizadas;
+            fila.ConTotal -= anterior.ConTotal;
+            fila.ConDesglose -= anterior.ConDesglose;
+            fila.ConTarifa -= anterior.ConTarifa;
+            fila.Estimables -= anterior.Estimables;
+            fila.Errores -= anterior.Errores;
+            fila.Canceladas -= anterior.Canceladas;
+            // Solo cuentan los cierres posteriores al corte. Los pendientes son el estado actual.
+            fila.Modelo = anterior.Modelo ?? "—";
+            if (fila.Finalizadas == 0)
+            {
+                fila.Tokens = fila.SinCache = fila.EnCache = fila.Salida = 0;
+                fila.CreditosEstimados = 0m;
+                fila.Milisegundos = null;
+                if (fila.Pendientes == 0) fila.Estado = "Sin cierres";
+                if (fila.Pendientes == anterior.Pendientes) fila.Ultima = default;
+                return fila;
+            }
+            if (fila.ConTotal == 0)
+            {
+                fila.Tokens = fila.SinCache = fila.EnCache = fila.Salida = null;
+                fila.CreditosEstimados = null;
+                fila.Limitacion = "Sin totales válidos desde la marca.";
+                return fila;
+            }
+
+            // Tras un desglose o una tarifa ausentes, el acumulado puede haber descartado
+            // una suma. En ese caso no se puede reconstruir el intervalo restando ceros.
+            fila.Tokens -= anterior.Tokens ?? 0;
+            fila.SinCache -= anterior.SinCache ?? 0;
+            fila.EnCache -= anterior.EnCache ?? 0;
+            fila.Salida -= anterior.Salida ?? 0;
+            fila.CreditosEstimados -= anterior.CreditosEstimados ?? 0m;
+            if (fila.ConTotal < fila.Finalizadas)
+                fila.Limitacion = "Subtotal de cierres con total válido.";
+            if (!fila.SinCache.HasValue || !fila.CreditosEstimados.HasValue)
+                fila.Limitacion = (fila.Limitacion == null ? "" : fila.Limitacion + " ") +
+                    "El acumulado no permite calcular las cifras con guion.";
+            return fila;
         }
 
         static string Campo(JsonElement a, string nombre)
@@ -208,12 +326,13 @@ namespace Pizarra
                 if (cerrado || cerrados.Contains(identidad)) return;
                 if (!grupos.TryGetValue(sesion,out var g) || !g.Agentes.ContainsKey(hilo))
                 {
-                    if (grupos.Values.Sum(x => x.Agentes.Count) >= 128)
+                    if (grupos.Values.Sum(x => x.Agentes.Count) >= MaxAgentes)
                     {
                         var viejo = grupos.OrderBy(x => x.Value.Agentes.Values.Any(v => v.Inicios.Count != 0))
                             .ThenBy(x => x.Value.Agentes.Values.Max(v => v.Datos.Ultima)).First();
                         grupos.Remove(viejo.Key);
                         Recortada = true;
+                        InvalidarMarca();
                     }
                     if (!grupos.TryGetValue(sesion,out g))
                         grupos[sesion] = g = new Grupo { Numero = ++sesiones };
@@ -236,6 +355,7 @@ namespace Pizarra
                     {
                         agente.Inicios.Remove(agente.Inicios.OrderBy(x => x.Value).First().Key);
                         Recortada = true;
+                        InvalidarMarca();
                     }
                     agente.Inicios.Add(clave, ahora);
                 }
@@ -247,6 +367,13 @@ namespace Pizarra
                 historial?.Anotar(datos, estado, uso);
                 if (!fin) return;
                 SumarTokens(datos,uso);
+                if (marca != null && marca.Sesion == datos.Sesion)
+                {
+                    // Solo una etiqueta por agente. Un inicio posterior no cambia el modelo de sus cierres.
+                    var baseAgente = alMarcar[datos.Agente] ??= new Fila();
+                    if (baseAgente.Modelo == null) baseAgente.Modelo = modelo;
+                    else if (baseAgente.Modelo != modelo) baseAgente.Modelo = "Varios";
+                }
                 switch (estado)
                 {
                     case "completed": datos.Estado = "Completada"; break;
@@ -268,7 +395,7 @@ namespace Pizarra
                 case "initialize":
                     result = new { protocolVersion = Campo(msg.GetProperty("params"),"protocolVersion"),
                         capabilities = new { tools = new {} },
-                        serverInfo = new { name="codex_monitor_local", version="1.3.0" } };
+                        serverInfo = new { name="codex_monitor_local", version="1.5.0" } };
                     break;
                 case "ping": result = new {}; break;
                 case "tools/list":
